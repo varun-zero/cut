@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* True Gray Neutrals (zero blue/purple tint) */
+  --bg: #0B0B0B;
+  --panel: #141414;
+  --lane-alt: #101010;
+  --raised: #1C1C1C;
+  --raised-2: #262626;
+  --line: #2E2E2E;
+  --text: #EDEDED;
+  --text-dim: #8F8F8F;
+  --text-mute: #5A5A5A;
+
+  /* Single Signal Orange Accent */
+  --accent: #FF5A1F;
+  --accent-hover: #FF7440;
+  --accent-dim: #FF5A1F1F;
+  --on-accent: #0B0B0B;
+
+  /* Desaturated Clip Type Palette (~45% chroma) */
+  --video: #5E7A94;
+  --audio: #5F8A6E;
+  --comp: #A08A6A;
+  --overlay: #8A7F99;
+
+  /* Radii */
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-full: 999px;
+
+  /* Neutral Modal Backdrop */
+  --backdrop: rgba(11, 11, 11, 0.72);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  overflow: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom 8px rounded scrollbars on transparent track */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--raised-2);
+  border-radius: var(--r-full);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--line);
+}
+
+/* Rounded 4px range sliders with --accent fill & 12px circular --text thumb with 2px --panel ring */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--range-pct, 50%),
+    var(--raised-2) var(--range-pct, 50%),
+    var(--raised-2) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--r-full);
+  background: var(--text);
+  border: 2px solid var(--panel);
+  cursor: pointer;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--r-full);
+  background: var(--text);
+  border: 2px solid var(--panel);
+  cursor: pointer;
+}
+
+input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Checkbox accent */
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+/* Clip surface utility classes (25% fill, 55% border, 2px --accent outline on selected) */
+.cut-clip {
+  border-radius: var(--r-sm);
+  background-color: color-mix(in srgb, var(--clip-color) 25%, transparent);
+  border: 1px solid color-mix(in srgb, var(--clip-color) 55%, transparent);
+}
+
+.cut-clip:hover {
+  background-color: color-mix(in srgb, var(--clip-color) 32%, transparent);
+}
+
+.cut-clip-selected {
+  background-color: color-mix(in srgb, var(--clip-color) 36%, transparent);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}

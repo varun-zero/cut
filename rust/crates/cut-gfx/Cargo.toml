@@ -1,0 +1,15 @@
+[package]
+name = "cut-gfx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+cut-core = { path = "../cut-core" }
+cosmic-text.workspace = true
+tiny-skia.workspace = true
+lyon_geom.workspace = true
+lyon_path.workspace = true
+resvg.workspace = true
+thiserror.workspace = true

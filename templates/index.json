@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "tiktok-captions",
+      "name": "TikTok Captions",
+      "category": "Social",
+      "composition_id": "TikTokCaptions",
+      "entry_path": "src/index.tsx",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "duration_in_frames": 90,
+      "description": "Vertical 9:16 word-highlighted karaoke captions powered by parseSrt and createTikTokStyleCaptions."
+    },
+    {
+      "id": "lower-thirds",
+      "name": "Lower Thirds",
+      "category": "Broadcast",
+      "composition_id": "LowerThirds",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 90,
+      "description": "Spring-animated speaker lower third with direct-manipulation x/y prop handles."
+    },
+    {
+      "id": "subscribe-button",
+      "name": "Subscribe Button",
+      "category": "Creator",
+      "composition_id": "SubscribeButton",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 90,
+      "description": "Animated channel subscribe card with spring click state transition and Star shape."
+    },
+    {
+      "id": "animated-charts",
+      "name": "Animated Charts",
+      "category": "Data",
+      "composition_id": "AnimatedCharts",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 120,
+      "description": "Schema-driven spring bar chart with automatic peak highlighting."
+    },
+    {
+      "id": "code-walkthrough",
+      "name": "Code Walkthrough",
+      "category": "Developer",
+      "composition_id": "CodeWalkthrough",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 120,
+      "description": "Line-by-line code reveal with active-line focus bar and blinking cursor."
+    },
+    {
+      "id": "news-broadcast",
+      "name": "News Broadcast",
+      "category": "Broadcast",
+      "composition_id": "NewsBroadcast",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 120,
+      "description": "Live broadcast bug, breaking headline banner, and scrolling bottom ticker."
+    },
+    {
+      "id": "product-promo",
+      "name": "Product Promo",
+      "category": "Marketing",
+      "composition_id": "ProductPromo",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 120,
+      "description": "Product launch hero with LightLeak atmosphere and staggered three-card feature reveal."
+    },
+    {
+      "id": "tweet-to-video",
+      "name": "Tweet to Video",
+      "category": "Social",
+      "composition_id": "TweetToVideo",
+      "entry_path": "src/index.tsx",
+      "width": 1080,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 90,
+      "description": "Square 1:1 social post card with animated engagement counters and spring entrance."
+    },
+    {
+      "id": "slideshow",
+      "name": "Slideshow",
+      "category": "Marketing",
+      "composition_id": "Slideshow",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 105,
+      "description": "Multi-slide showcase powered by TransitionSeries with slide, wipe, and fade transitions."
+    },
+    {
+      "id": "audiogram",
+      "name": "Audiogram",
+      "category": "Audio",
+      "composition_id": "Audiogram",
+      "entry_path": "src/index.tsx",
+      "width": 1080,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 120,
+      "description": "Square podcast quote card with deterministic seeded waveform bars."
+    },
+    {
+      "id": "music-visualizer",
+      "name": "Music Visualizer",
+      "category": "Audio",
+      "composition_id": "MusicVisualizer",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 120,
+      "description": "Multi-band spectrum analyzer driven by deterministic 2D noise and harmonic envelopes."
+    },
+    {
+      "id": "podcast-clip",
+      "name": "Podcast Clip",
+      "category": "Audio",
+      "composition_id": "PodcastClip",
+      "entry_path": "src/index.tsx",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "duration_in_frames": 90,
+      "description": "Vertical 9:16 split-speaker podcast highlight clip with active speaker glow and word captions."
+    },
+    {
+      "id": "metrics-dashboard",
+      "name": "Metrics Dashboard",
+      "category": "Data",
+      "composition_id": "MetricsDashboard",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 120,
+      "description": "Animated KPI counter deck with spring-driven values and progress bars."
+    }
+  ]
+}

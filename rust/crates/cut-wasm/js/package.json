@@ -1,0 +1,16 @@
+{
+  "name": "@cut-video/wasm",
+  "version": "0.1.0",
+  "description": "Client-side WASM + WebGPU + WebCodecs video renderer and <cut-player> Web Component for CUT.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./cut-wasm.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": "./cut-wasm.js",
+    "./player": "./cut-player-element.js"
+  },
+  "scripts": {
+    "build:wasm": "wasm-pack build .. --target web --out-dir js/pkg -- --features wasm-js,webgpu"
+  }
+}

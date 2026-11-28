@@ -1,0 +1,21 @@
+[package]
+name = "cut-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+live-audio = ["dep:cpal"]
+
+[dependencies]
+cut-core = { path = "../cut-core", version = "0.1.0" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+symphonia = { workspace = true }
+symphonia-opus = { workspace = true }
+rubato = { workspace = true }
+rustfft = { workspace = true }
+nnnoiseless = { workspace = true }
+cpal = { workspace = true, optional = true }

@@ -1,0 +1,19 @@
+[package]
+name = "cut-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cut-core = { path = "../cut-core", version = "0.1.0" }
+cut-audio = { path = "../cut-audio", version = "0.1.0" }
+cut-comp = { path = "../cut-comp", version = "0.1.0" }
+cut-gfx = { path = "../cut-gfx", version = "0.1.0" }
+cut-media = { path = "../cut-media", version = "0.1.0", default-features = false }
+cut-render = { path = "../cut-render", version = "0.1.0", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

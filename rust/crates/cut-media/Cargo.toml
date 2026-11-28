@@ -1,0 +1,27 @@
+[package]
+name = "cut-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["ffmpeg-native"]
+ffmpeg-native = ["dep:ffmpeg-next", "dep:openh264"]
+
+[dependencies]
+cut-core = { path = "../cut-core", version = "0.1.0" }
+cut-audio = { path = "../cut-audio", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+png.workspace = true
+gif.workspace = true
+thiserror.workspace = true
+ffmpeg-next = { workspace = true, optional = true }
+openh264 = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bench]]
+name = "decode_bench"
+harness = false

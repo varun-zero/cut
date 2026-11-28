@@ -1,0 +1,90 @@
+name: Rust CI (Linux, macOS, Windows)
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    name: Linux (fmt, clippy, test, deny, full GPU/FFmpeg)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg dev libraries, clang, and Mesa Vulkan (Lavapipe)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg pkg-config clang libclang-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev \
+            mesa-vulkan-drivers libvulkan1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: --manifest-path rust/Cargo.toml check
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy (-D warnings, default features)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy (-D warnings, --no-default-features)
+        run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+      - name: Test workspace (default features)
+        run: cargo test --workspace
+      - name: Test workspace (--no-default-features)
+        run: cargo test --workspace --no-default-features
+
+  macos:
+    name: macOS (build + test --no-default-features)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build workspace (--no-default-features)
+        run: cargo build --workspace --no-default-features
+      - name: Test workspace (--no-default-features)
+        run: cargo test --workspace --no-default-features
+
+  windows:
+    name: Windows (build + test --no-default-features)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build workspace (--no-default-features)
+        run: cargo build --workspace --no-default-features
+      - name: Test workspace (--no-default-features)
+        run: cargo test --workspace --no-default-features
+
+  bench:
+    name: Linux Release Benchmarks (regression threshold)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    env:
+      CUT_BENCH_MAX_MS_PER_FRAME: "2500.0"
+      CUT_BENCH_M3B_MAX_MS_PER_FRAME: "6000.0"
+      CUT_DECODE_BENCH_MAX_MS_PER_FRAME: "250.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg dev libraries, clang, and Mesa Vulkan (Lavapipe)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg pkg-config clang libclang-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev \
+            mesa-vulkan-drivers libvulkan1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run release compositor and decode benchmarks
+        run: cargo bench --workspace
+

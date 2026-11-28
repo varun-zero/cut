@@ -1,0 +1,45 @@
+[advisories]
+ignore = [
+    # Transitive unmaintained-crate notices (no security vulnerability, no upstream upgrade in current major):
+    { id = "RUSTSEC-2024-0436", reason = "paste 1.0.15 is pulled transitively by metal -> wgpu-hal -> wgpu 24" },
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz is pulled transitively by cosmic-text 0.12 and resvg/usvg 0.44" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is pulled transitively by cosmic-text 0.12 and resvg/usvg 0.44" },
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Unicode-3.0",
+    # hexf-parse (via naga -> wgpu-core / wgpu-hal -> wgpu)
+    "CC0-1.0",
+    # libloading (via ash / khronos-egl / wgpu-hal -> wgpu, and clang-sys -> bindgen -> ffmpeg-sys-next -> ffmpeg-next)
+    "ISC",
+    # slotmap (via glow -> wgpu-hal -> wgpu)
+    "Zlib",
+    # bindgen (build dependency of ffmpeg-sys-next -> ffmpeg-next)
+    "BSD-3-Clause",
+    # ffmpeg-next and ffmpeg-sys-next (dynamic bindings to system FFmpeg libraries)
+    "WTFPL",
+    # openh264 and openh264-sys2 (Cisco BSD-2-Clause H.264 encoder)
+    "BSD-2-Clause",
+    # resvg and usvg (SVG rendering requested for cut-gfx)
+    "MPL-2.0",
+    # target-lexicon (build dependency of pyo3-build-config -> pyo3 in cut-bindings)
+    "Apache-2.0 WITH LLVM-exception",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+# schemars_derive 0.8.22 depends on syn 2.x while serde_derive/clap_derive/thiserror-impl use syn 3.x.
+skip = [
+    { crate = "syn@2", reason = "pulled transitively by schemars_derive 0.8.22" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

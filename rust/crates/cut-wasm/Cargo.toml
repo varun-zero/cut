@@ -1,0 +1,21 @@
+[package]
+name = "cut-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+webgpu = ["dep:wgpu"]
+wasm-js = ["dep:wasm-bindgen"]
+
+[dependencies]
+cut-core = { path = "../cut-core", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wgpu = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }

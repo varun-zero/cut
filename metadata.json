@@ -1,0 +1,6 @@
+{
+  "name": "CUT",
+  "description": "Lightweight GPU-accelerated video editor, motion-graphics engine, and agent-operable timeline studio with programmatic compositions and MCP/JSON-RPC command control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

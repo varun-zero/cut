@@ -1,0 +1,19 @@
+[package]
+name = "cut-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cut-core = { path = "../cut-core", version = "0.1.0" }
+cut-audio = { path = "../cut-audio", version = "0.1.0" }
+cut-media = { path = "../cut-media", version = "0.1.0", default-features = false }
+cut-render = { path = "../cut-render", version = "0.1.0", default-features = false }
+rustfft.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

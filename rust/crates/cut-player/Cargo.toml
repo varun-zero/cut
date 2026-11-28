@@ -1,0 +1,15 @@
+[package]
+name = "cut-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+cut-core = { path = "../cut-core", version = "0.1.0" }
+cut-comp = { path = "../cut-comp", version = "0.1.0" }
+cut-gfx = { path = "../cut-gfx", version = "0.1.0" }
+cut-ui = { path = "../cut-ui", version = "0.1.0", default-features = false }

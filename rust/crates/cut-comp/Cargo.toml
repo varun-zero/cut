@@ -1,0 +1,29 @@
+[package]
+name = "cut-comp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+html-layer = []
+
+[dependencies]
+cut-audio = { path = "../cut-audio", version = "0.1.0" }
+cut-core = { path = "../cut-core", version = "0.1.0" }
+cut-gfx = { path = "../cut-gfx", version = "0.1.0" }
+base64.workspace = true
+boa_engine.workspace = true
+gif.workspace = true
+glam.workspace = true
+notify.workspace = true
+oxc.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+taffy.workspace = true
+thiserror.workspace = true
+tiny-skia.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
