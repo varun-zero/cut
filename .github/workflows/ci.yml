@@ -75,13 +75,12 @@ jobs:
     env:
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
       LIBGL_ALWAYS_SOFTWARE: "1"
-    defaults:
-      run:
-        working-directory: rust
-    env:
       CUT_BENCH_MAX_MS_PER_FRAME: "2500.0"
       CUT_BENCH_M3B_MAX_MS_PER_FRAME: "6000.0"
       CUT_DECODE_BENCH_MAX_MS_PER_FRAME: "250.0"
+    defaults:
+      run:
+        working-directory: rust
     steps:
       - uses: actions/checkout@v4
       - name: Install FFmpeg dev libraries, clang, and Mesa Vulkan (Lavapipe)
