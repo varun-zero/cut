@@ -72,6 +72,7 @@ pub struct TranspiledModule {
     pub js_code: String,
     pub source_map: SourceMapData,
     pub imports: Vec<String>,
+    pub resolved_imports: BTreeMap<String, String>,
     pub warnings: Vec<DeterminismWarning>,
 }
 
@@ -200,6 +201,7 @@ pub fn transpile_single_module(path: &str, source: &str) -> Result<TranspiledMod
             tokens,
         },
         imports,
+        resolved_imports: BTreeMap::new(),
         warnings,
     })
 }
@@ -612,10 +614,11 @@ pub fn compile_module_bundle(
         visiting: Vec::new(),
         visited: BTreeSet::new(),
         modules: BTreeMap::new(),
+        disk_paths: BTreeMap::new(),
         warnings: Vec::new(),
     };
 
-    ctx.resolve(&norm_entry, "<entry>")?;
+    ctx.resolve(&norm_entry, "<entry>", None)?;
 
     Ok(ModuleBundle {
         entry_path: norm_entry,
@@ -630,13 +633,19 @@ struct ResolveContext<'a> {
     visiting: Vec<String>,
     visited: BTreeSet<String>,
     modules: BTreeMap<String, TranspiledModule>,
+    disk_paths: BTreeMap<String, PathBuf>,
     warnings: Vec<DeterminismWarning>,
 }
 
 impl ResolveContext<'_> {
-    fn resolve(&mut self, target_path: &str, from_file: &str) -> Result<(), CompError> {
+    fn resolve(
+        &mut self,
+        target_path: &str,
+        from_file: &str,
+        explicit_disk: Option<PathBuf>,
+    ) -> Result<String, CompError> {
         if self.visited.contains(target_path) {
-            return Ok(());
+            return Ok(target_path.to_string());
         }
         if let Some(pos) = self.visiting.iter().position(|p| p == target_path) {
             let mut cycle_chain = self.visiting[pos..].to_vec();
@@ -646,13 +655,20 @@ impl ResolveContext<'_> {
             });
         }
 
-        let (resolved_key, source) =
-            load_module_source(target_path, self.virtual_files, self.root_dir).ok_or_else(
-                || CompError::ModuleNotFound {
+        let (resolved_key, source, resolved_disk) = if let Some(disk_path) = explicit_disk {
+            let src = std::fs::read_to_string(&disk_path).map_err(|_| CompError::ModuleNotFound {
+                specifier: target_path.to_string(),
+                from_file: from_file.to_string(),
+            })?;
+            (target_path.to_string(), src, Some(disk_path))
+        } else {
+            load_module_source(target_path, self.virtual_files, self.root_dir).ok_or_else(|| {
+                CompError::ModuleNotFound {
                     specifier: target_path.to_string(),
                     from_file: from_file.to_string(),
-                },
-            )?;
+                }
+            })?
+        };
 
         if let Some(pos) = self.visiting.iter().position(|p| p == &resolved_key) {
             let mut cycle_chain = self.visiting[pos..].to_vec();
@@ -663,7 +679,10 @@ impl ResolveContext<'_> {
         }
 
         if self.visited.contains(&resolved_key) {
-            return Ok(());
+            return Ok(resolved_key);
+        }
+        if let Some(dp) = resolved_disk {
+            self.disk_paths.insert(resolved_key.clone(), dp);
         }
         self.visiting.push(resolved_key.clone());
 
@@ -673,13 +692,28 @@ impl ResolveContext<'_> {
         let dep_specs = transpiled.imports.clone();
         self.modules.insert(resolved_key.clone(), transpiled);
 
+        let mut dep_map: BTreeMap<String, String> = BTreeMap::new();
         for spec in dep_specs {
             if is_builtin_specifier(&spec) {
                 continue;
             }
             if spec.starts_with("./") || spec.starts_with("../") || spec.starts_with('/') {
                 let joined = join_relative_module(&resolved_key, &spec);
-                self.resolve(&joined, &resolved_key)?;
+                let rel_disk = self
+                    .disk_paths
+                    .get(&resolved_key)
+                    .and_then(|parent_disk| resolve_relative_disk_file(parent_disk, &spec));
+                let dep_key = self.resolve(&joined, &resolved_key, rel_disk)?;
+                dep_map.insert(spec, dep_key);
+            } else if let Some((nm_key, nm_disk)) = resolve_node_module_target(
+                &spec,
+                &resolved_key,
+                self.virtual_files,
+                self.root_dir,
+                self.disk_paths.get(&resolved_key).map(PathBuf::as_path),
+            ) {
+                let dep_key = self.resolve(&nm_key, &resolved_key, nm_disk)?;
+                dep_map.insert(spec, dep_key);
             } else {
                 return Err(CompError::ModuleNotFound {
                     specifier: spec,
@@ -688,19 +722,30 @@ impl ResolveContext<'_> {
             }
         }
 
+        if let Some(m) = self.modules.get_mut(&resolved_key) {
+            m.resolved_imports = dep_map;
+        }
+
         self.visiting.pop();
-        self.visited.insert(resolved_key);
-        Ok(())
+        self.visited.insert(resolved_key.clone());
+        Ok(resolved_key)
     }
 }
 
 pub fn is_builtin_specifier(spec: &str) -> bool {
+    if spec.starts_with("@remotion/google-fonts/") {
+        return true;
+    }
     matches!(
         spec,
         "remotion"
             | "cut"
             | "react"
             | "react/jsx-runtime"
+            | "lucide-react"
+            | "clsx"
+            | "tailwind-merge"
+            | "class-variance-authority"
             | "@remotion/transitions"
             | "@remotion/transitions/fade"
             | "@remotion/transitions/slide"
@@ -709,6 +754,7 @@ pub fn is_builtin_specifier(spec: &str) -> bool {
             | "@remotion/transitions/clock-wipe"
             | "@remotion/transitions/iris"
             | "@remotion/transitions/cube"
+            | "@remotion/transitions/none"
             | "@remotion/shapes"
             | "@remotion/paths"
             | "@remotion/noise"
@@ -716,6 +762,13 @@ pub fn is_builtin_specifier(spec: &str) -> bool {
             | "@remotion/animation-utils"
             | "@remotion/layout-utils"
             | "@remotion/media-utils"
+            | "@remotion/media"
+            | "@remotion/gif"
+            | "@remotion/lottie"
+            | "@remotion/preload"
+            | "@remotion/tailwind"
+            | "@remotion/tailwind-v4"
+            | "@remotion/zod-types"
             | "@remotion/captions"
             | "@remotion/google-fonts"
             | "@remotion/three"
@@ -734,6 +787,9 @@ pub fn is_builtin_specifier(spec: &str) -> bool {
             | "cut/three"
             | "cut/light-leaks"
             | "cut/sfx"
+            | "cut/fx"
+            | "cut/gif"
+            | "cut/lottie"
     )
 }
 
@@ -742,8 +798,19 @@ pub fn resolve_import_key(
     specifier: &str,
     modules: &BTreeMap<String, TranspiledModule>,
 ) -> Option<String> {
-    let base = join_relative_module(from_module, specifier);
-    candidate_paths(&base)
+    if let Some(m) = modules.get(from_module) {
+        if let Some(exact) = m.resolved_imports.get(specifier) {
+            return Some(exact.clone());
+        }
+    }
+    if specifier.starts_with("./") || specifier.starts_with("../") || specifier.starts_with('/') {
+        let base = join_relative_module(from_module, specifier);
+        return candidate_paths(&base)
+            .into_iter()
+            .find(|cand| modules.contains_key(cand));
+    }
+    let nm_base = format!("node_modules/{specifier}");
+    candidate_paths(&nm_base)
         .into_iter()
         .find(|cand| modules.contains_key(cand))
 }
@@ -752,10 +819,10 @@ fn load_module_source(
     requested: &str,
     virtual_files: &BTreeMap<String, String>,
     root_dir: Option<&Path>,
-) -> Option<(String, String)> {
+) -> Option<(String, String, Option<PathBuf>)> {
     for cand in candidate_paths(requested) {
         if let Some(src) = virtual_files.get(&cand) {
-            return Some((cand, src.clone()));
+            return Some((cand, src.clone(), None));
         }
     }
     if let Some(root) = root_dir {
@@ -763,11 +830,200 @@ fn load_module_source(
             let disk = root.join(&cand);
             if disk.is_file() {
                 if let Ok(src) = std::fs::read_to_string(&disk) {
-                    return Some((cand, src));
+                    return Some((cand, src, Some(disk)));
                 }
             }
         }
     }
+    None
+}
+
+fn split_bare_specifier(spec: &str) -> (&str, Option<&str>) {
+    if let Some(rest) = spec.strip_prefix('@') {
+        let mut parts = rest.splitn(3, '/');
+        let scope = parts.next().unwrap_or("");
+        let name = parts.next().unwrap_or("");
+        let sub = parts.next();
+        let pkg_len = 1 + scope.len() + if name.is_empty() { 0 } else { 1 + name.len() };
+        (&spec[..pkg_len], sub.filter(|s| !s.is_empty()))
+    } else if let Some((pkg, sub)) = spec.split_once('/') {
+        (pkg, if sub.is_empty() { None } else { Some(sub) })
+    } else {
+        (spec, None)
+    }
+}
+
+fn extract_pkg_entry_from_json(pkg_json_str: &str, subpath: Option<&str>) -> Option<String> {
+    let val: serde_json::Value = serde_json::from_str(pkg_json_str).ok()?;
+    let pick_export_target = |v: &serde_json::Value| -> Option<String> {
+        if let Some(s) = v.as_str() {
+            return Some(s.to_string());
+        }
+        if let Some(obj) = v.as_object() {
+            for key in ["import", "module", "browser", "default", "require"] {
+                if let Some(child) = obj.get(key) {
+                    if let Some(s) = child.as_str() {
+                        return Some(s.to_string());
+                    }
+                    if let Some(nested) = child
+                        .as_object()
+                        .and_then(|o| o.get("default").or_else(|| o.get("import")))
+                        .and_then(serde_json::Value::as_str)
+                    {
+                        return Some(nested.to_string());
+                    }
+                }
+            }
+        }
+        None
+    };
+
+    if let Some(exports) = val.get("exports") {
+        let export_key = match subpath {
+            Some(sub) => format!("./{sub}"),
+            None => ".".to_string(),
+        };
+        if let Some(entry) = exports.as_object().and_then(|o| o.get(&export_key)) {
+            if let Some(target) = pick_export_target(entry) {
+                return Some(target);
+            }
+        }
+        if subpath.is_none() {
+            if let Some(target) = pick_export_target(exports) {
+                return Some(target);
+            }
+        }
+    }
+
+    if subpath.is_none() {
+        for field in ["module", "main"] {
+            if let Some(s) = val.get(field).and_then(serde_json::Value::as_str) {
+                if !s.trim().is_empty() {
+                    return Some(s.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn resolve_relative_disk_file(from_disk: &Path, specifier: &str) -> Option<PathBuf> {
+    let parent = from_disk.parent()?;
+    let joined = parent.join(specifier);
+    if joined.is_file() {
+        return Some(joined);
+    }
+    for ext in ["tsx", "ts", "jsx", "js", "mjs"] {
+        let with_ext = PathBuf::from(format!("{}.{ext}", joined.display()));
+        if with_ext.is_file() {
+            return Some(with_ext);
+        }
+    }
+    for idx in [
+        "index.tsx",
+        "index.ts",
+        "index.jsx",
+        "index.js",
+        "index.mjs",
+    ] {
+        let idx_path = joined.join(idx);
+        if idx_path.is_file() {
+            return Some(idx_path);
+        }
+    }
+    None
+}
+
+fn resolve_disk_candidate_in_dir(pkg_dir: &Path, rel: &str) -> Option<(String, PathBuf)> {
+    for cand in candidate_paths(rel) {
+        let disk = pkg_dir.join(&cand);
+        if disk.is_file() {
+            return Some((cand, disk));
+        }
+    }
+    None
+}
+
+fn resolve_node_module_target(
+    specifier: &str,
+    from_file: &str,
+    virtual_files: &BTreeMap<String, String>,
+    root_dir: Option<&Path>,
+    from_disk: Option<&Path>,
+) -> Option<(String, Option<PathBuf>)> {
+    let (pkg_name, subpath) = split_bare_specifier(specifier);
+
+    // 1. Check virtual_files under node_modules/<specifier> or package.json entry.
+    let v_pkg_json_key = normalize_virtual_path(&format!("node_modules/{pkg_name}/package.json"));
+    if let Some(pkg_json) = virtual_files.get(&v_pkg_json_key) {
+        if let Some(entry_rel) = extract_pkg_entry_from_json(pkg_json, subpath) {
+            let full_rel = normalize_virtual_path(&format!("node_modules/{pkg_name}/{entry_rel}"));
+            for cand in candidate_paths(&full_rel) {
+                if virtual_files.contains_key(&cand) {
+                    return Some((cand, None));
+                }
+            }
+        }
+    }
+    let v_direct = normalize_virtual_path(&format!("node_modules/{specifier}"));
+    for cand in candidate_paths(&v_direct) {
+        if virtual_files.contains_key(&cand) {
+            return Some((cand, None));
+        }
+    }
+
+    // 2. Walk ancestor directories on disk searching for node_modules/<pkg_name>.
+    let mut start_dirs: Vec<PathBuf> = Vec::new();
+    if let Some(fd) = from_disk.and_then(Path::parent) {
+        start_dirs.push(fd.to_path_buf());
+    }
+    if let Some(root) = root_dir {
+        let from_parent = Path::new(from_file)
+            .parent()
+            .map(|p| root.join(p))
+            .unwrap_or_else(|| root.to_path_buf());
+        if !start_dirs.contains(&from_parent) {
+            start_dirs.push(from_parent);
+        }
+        if !start_dirs.contains(&root.to_path_buf()) {
+            start_dirs.push(root.to_path_buf());
+        }
+    }
+
+    for start in start_dirs {
+        let mut cur: Option<&Path> = Some(start.as_path());
+        let mut depth = 0usize;
+        while let Some(dir) = cur {
+            if depth > 6 {
+                break;
+            }
+            let pkg_dir = dir.join("node_modules").join(pkg_name);
+            if pkg_dir.is_dir() {
+                let pkg_json_path = pkg_dir.join("package.json");
+                if pkg_json_path.is_file() {
+                    if let Ok(pkg_json) = std::fs::read_to_string(&pkg_json_path) {
+                        if let Some(entry_rel) = extract_pkg_entry_from_json(&pkg_json, subpath) {
+                            if let Some((cand, disk)) =
+                                resolve_disk_candidate_in_dir(&pkg_dir, &entry_rel)
+                            {
+                                let key =
+                                    normalize_virtual_path(&format!("node_modules/{pkg_name}/{cand}"));
+                                return Some((key, Some(disk)));
+                            }
+                        }
+                    }
+                }
+                let fallback_rel = subpath.unwrap_or("index");
+                if let Some((cand, disk)) = resolve_disk_candidate_in_dir(&pkg_dir, fallback_rel) {
+                    let key = normalize_virtual_path(&format!("node_modules/{pkg_name}/{cand}"));
+                    return Some((key, Some(disk)));
+                }
+            }
+            cur = dir.parent();
+            depth += 1;
+        }
+    }
+
     None
 }
 

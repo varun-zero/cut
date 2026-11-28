@@ -27,7 +27,7 @@ mod tests;
 pub use error::{CompError, DeterminismWarning, SourceLocation};
 pub use hot_reload::{CompositionHotReloader, HotReloadOutcome};
 pub use html_layer::{render_html_layer_node, FallbackHtmlRenderer, HtmlLayerRenderer};
-pub use layout::{compute_scene_layout, LaidOutNode, LayoutRect};
+pub use layout::{compute_scene_layout, compute_scene_layout_with_fonts, LaidOutNode, LayoutRect};
 pub use math::{
     format_rgba_css, interpolate, interpolate_colors, measure_spring, parse_css_color, random,
     spring, Easing, ExtrapolateMode, SpringConfig,
@@ -37,7 +37,8 @@ pub use runtime::{CompiledComposition, RuntimeConfig};
 pub use scene::{
     AssetPrefetchCache, AudioDirective, Camera3DProps, CanvasDrawOp, CompositionMeta, CssLength,
     FrameEvaluation, HtmlLayerNodeProps, Light3DProps, LightLeakNodeProps, MediaNodeProps,
-    Mesh3DProps, NodeStyle, Scene3DNodeProps, SceneNode, SvgPathNodeProps, TransitionNodeProps,
+    Mesh3DProps, NodeStyle, ParticleFieldNodeProps, PostProcessNodeProps, RichTextSpan,
+    Scene3DNodeProps, SceneNode, SvgDocNodeProps, SvgPathNodeProps, TransitionNodeProps,
     VideoConfig,
 };
 pub use scene3d::{parse_gltf_meshes, render_scene3d, Triangle3D};
@@ -152,7 +153,7 @@ pub fn render_compiled_frame(
     )?;
     let width = evaluation.config.width.max(2);
     let height = evaluation.config.height.max(2);
-    let layout = compute_scene_layout(&evaluation.root, width, height)?;
+    let layout = compute_scene_layout_with_fonts(&evaluation.root, width, height, fonts)?;
     let image = render_laid_out_scene(&layout, width, height, fonts, assets, video_provider)?;
     Ok(RenderedCompositionFrame {
         evaluation,

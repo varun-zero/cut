@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { queryAudioLevels } from '../core/commands';
-import { formatTimecode } from '../core/keyframes';
+import { BUILTIN_COMPOSITIONS } from '../core/compositions';
+import { formatTimecode, getClipParamAtFrame } from '../core/keyframes';
 import type { Command, ProjectState } from '../core/types';
 import {
   normalizedLevelToDb,
@@ -9,6 +10,7 @@ import {
   type PreviewZoom,
 } from '../core/uiHelpers';
 import { preloadAssetImages, renderProjectFrame } from '../engine/compositor';
+import { BrowserSandboxStage } from './BrowserSandboxStage';
 import {
   IconFastForward,
   IconLoop,
@@ -219,6 +221,81 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({
   const inFrame = project.inFrame ?? 0;
   const outFrame = project.outFrame ?? project.totalFrames;
 
+  const activeBrowserComps = useMemo(() => {
+    const orderedTracks = [...project.tracks].reverse();
+    const layers: Array<{
+      clipId: string;
+      name: string;
+      code: string;
+      css: string;
+      localFrame: number;
+      props: Record<string, unknown>;
+      config: { width: number; height: number; fps: number; durationInFrames: number };
+      x: number;
+      y: number;
+      scale: number;
+      rotation: number;
+      opacity: number;
+      blendMode: React.CSSProperties['mixBlendMode'];
+    }> = [];
+
+    for (const track of orderedTracks) {
+      if (!track.visible || track.kind === 'audio') continue;
+      for (const clip of project.clips) {
+        if (
+          clip.trackId !== track.id ||
+          clip.disabled ||
+          clip.kind !== 'comp' ||
+          !clip.compConfig
+        ) {
+          continue;
+        }
+        const tpl = BUILTIN_COMPOSITIONS.find((t) => t.id === clip.compConfig?.templateId);
+        const runtime = clip.compConfig.runtime ?? tpl?.runtime ?? 'canvas';
+        if (runtime !== 'browser') continue;
+        if (
+          project.playheadFrame < clip.startFrame ||
+          project.playheadFrame >= clip.startFrame + clip.durationFrames
+        ) {
+          continue;
+        }
+        const localFrame = Math.max(
+          0,
+          Math.floor((project.playheadFrame - clip.startFrame) * (clip.speed || 1))
+        );
+        const x = getClipParamAtFrame(clip, 'x', project.playheadFrame);
+        const y = getClipParamAtFrame(clip, 'y', project.playheadFrame);
+        const scale = getClipParamAtFrame(clip, 'scale', project.playheadFrame);
+        const rotation = getClipParamAtFrame(clip, 'rotation', project.playheadFrame);
+        const opacity = getClipParamAtFrame(clip, 'opacity', project.playheadFrame);
+        layers.push({
+          clipId: clip.id,
+          name: clip.name,
+          code: clip.compConfig.customScript ?? tpl?.sourceCode ?? '',
+          css: clip.compConfig.customCss ?? tpl?.defaultCss ?? '',
+          localFrame,
+          props: { ...(tpl?.defaultProps ?? {}), ...(clip.compConfig.props ?? {}) },
+          config: {
+            width: project.config.width,
+            height: project.config.height,
+            fps: project.config.fps,
+            durationInFrames: clip.durationFrames,
+          },
+          x,
+          y,
+          scale,
+          rotation,
+          opacity,
+          blendMode:
+            clip.blendMode === 'normal'
+              ? 'normal'
+              : (clip.blendMode as React.CSSProperties['mixBlendMode']),
+        });
+      }
+    }
+    return layers;
+  }, [project.tracks, project.clips, project.playheadFrame, project.config]);
+
   const fitBox = (() => {
     const pad = showRulers ? 28 : 20;
     const availW = Math.max(120, stageSize.w - pad);
@@ -424,6 +501,32 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({
               data-aspect={project.config.aspectLabel}
               className="w-full h-full block rounded-[2px] border border-[var(--border)] bg-black"
             />
+
+            {/* Live Browser Sandbox Composition Overlays (React / Tailwind v4 / Motion) */}
+            {activeBrowserComps.map((layer) => (
+              <div
+                key={layer.clipId}
+                className="absolute inset-0 overflow-hidden rounded-[2px] pointer-events-none"
+                style={{
+                  opacity: layer.opacity,
+                  mixBlendMode: layer.blendMode,
+                  transform: `translate3d(${layer.x * 100}%, ${layer.y * 100}%, 0) scale(${layer.scale}) rotate(${layer.rotation}deg)`,
+                  transformOrigin: 'center center',
+                }}
+              >
+                <BrowserSandboxStage
+                  code={layer.code}
+                  css={layer.css}
+                  frame={layer.localFrame}
+                  props={layer.props}
+                  config={layer.config}
+                  transparent
+                  title={`Browser composition: ${layer.name}`}
+                  testId="program-browser-comp-overlay"
+                  className="w-full h-full"
+                />
+              </div>
+            ))}
 
               {/* Direct-Manipulation Transform Bounding Box on Selected Layer */}
               {canDragSelected && selectedClip && (

@@ -1656,3 +1656,704 @@ fn m8_templates_all_13_compile_lint_clean_and_render_deterministically() {
         );
     }
 }
+
+#[test]
+fn inline_jsx_svg_with_gradients_paths_and_components_renders() {
+    let src = r###"
+import { AbsoluteFill } from "cut";
+
+const NodeDot = ({ cx, cy }: { cx: number; cy: number }) => (
+  <circle cx={cx} cy={cy} r={14} fill="#22d3ee" stroke="#ffffff" strokeWidth={3} />
+);
+
+export default function InlineSvgScene() {
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#05070d" }}>
+      <svg
+        viewBox="0 0 200 100"
+        width="100%"
+        height="100%"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <linearGradient id="beam" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#38bdf8" />
+            <stop offset="100%" stopColor="#a855f7" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M 20 50 L 180 50"
+          stroke="url(#beam)"
+          strokeWidth={10}
+          strokeLinecap="round"
+          fill="none"
+        />
+        <NodeDot cx={100} cy={50} />
+      </svg>
+    </AbsoluteFill>
+  );
+}
+"###;
+    let comp = CompiledComposition::from_single_source("svg.tsx", src, RuntimeConfig::default())
+        .expect("compiles inline SVG");
+    let cfg = VideoConfig {
+        id: "SvgTest".into(),
+        width: 200,
+        height: 100,
+        fps: 30.0,
+        duration_in_frames: 30,
+    };
+    let mut fonts = FontManager::new(false, None);
+    let mut assets = AssetPrefetchCache::default();
+    let out1 = render_compiled_frame(
+        &comp,
+        &CompiledFrameParams {
+            composition_id: None,
+            frame: 0,
+            input_props: &serde_json::json!({}),
+            config_override: Some(&cfg),
+        },
+        &mut fonts,
+        &mut assets,
+        None,
+    )
+    .expect("renders inline SVG");
+    let out2 = render_compiled_frame(
+        &comp,
+        &CompiledFrameParams {
+            composition_id: None,
+            frame: 0,
+            input_props: &serde_json::json!({}),
+            config_override: Some(&cfg),
+        },
+        &mut fonts,
+        &mut assets,
+        None,
+    )
+    .expect("renders inline SVG deterministically");
+    assert_eq!(rgba_hash(&out1.image), rgba_hash(&out2.image));
+
+    // Center pixel (100, 50) must be bright cyan (#22d3ee) from the <NodeDot /> circle.
+    let cidx = ((50 * 200 + 100) * 4) as usize;
+    let center = &out1.image.rgba[cidx..cidx + 4];
+    assert!(
+        center[1] > 170 && center[2] > 200,
+        "expected cyan circle at center (100,50), got {center:?}"
+    );
+}
+
+#[test]
+fn css_inset_zero_flex_row_default_and_grid_layout() {
+    let src = r###"
+import { AbsoluteFill } from "cut";
+
+export default function LayoutParity() {
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#000000" }}>
+      <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", height: 50 }}>
+          <div style={{ width: 60, height: 40, backgroundColor: "#ef4444" }} />
+          <div style={{ width: 60, height: 40, backgroundColor: "#22c55e" }} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, width: 320 }}>
+          <div style={{ height: 40, backgroundColor: "#3b82f6" }} />
+          <div style={{ height: 40, backgroundColor: "#eab308" }} />
+          <div style={{ height: 40, backgroundColor: "#a855f7" }} />
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+"###;
+    let comp = CompiledComposition::from_single_source("layout.tsx", src, RuntimeConfig::default())
+        .expect("compiles");
+    let cfg = VideoConfig {
+        id: "LayoutParity".into(),
+        width: 320,
+        height: 200,
+        fps: 30.0,
+        duration_in_frames: 10,
+    };
+    let eval = comp
+        .evaluate_frame(None, 0, &serde_json::json!({}), Some(&cfg))
+        .expect("evaluates");
+    let mut fonts = FontManager::new(false, None);
+    let laid = compute_scene_layout_with_fonts(&eval.root, 320, 200, &mut fonts).expect("layout");
+
+    // 1. position: absolute + inset: 0 fills full 320x200 frame.
+    let overlay = &laid.children[0];
+    assert!((overlay.abs_rect.width - 320.0).abs() < 1.0);
+    assert!((overlay.abs_rect.height - 200.0).abs() < 1.0);
+
+    // 2. display: "flex" without flexDirection defaults to CSS Row (side-by-side).
+    let flex_row = &overlay.children[0];
+    let left_box = &flex_row.children[0].abs_rect;
+    let right_box = &flex_row.children[1].abs_rect;
+    assert!(
+        right_box.x >= left_box.x + 59.0 && (right_box.y - left_box.y).abs() < 1.0,
+        "expected flex row side-by-side: left={left_box:?}, right={right_box:?}"
+    );
+
+    // 3. display: "grid" with gridTemplateColumns: "repeat(3, 1fr)" creates 3 equal columns.
+    let grid = &overlay.children[1];
+    let c0 = &grid.children[0].abs_rect;
+    let c1 = &grid.children[1].abs_rect;
+    let c2 = &grid.children[2].abs_rect;
+    assert!(
+        (c0.width - 100.0).abs() < 2.0
+            && (c1.width - 100.0).abs() < 2.0
+            && (c2.width - 100.0).abs() < 2.0
+            && c1.x > c0.x + 95.0
+            && c2.x > c1.x + 95.0,
+        "expected 3 equal 100px columns: c0={c0:?}, c1={c1:?}, c2={c2:?}"
+    );
+}
+
+#[test]
+fn inline_rich_text_spans_render_distinct_syntax_colors() {
+    let src = r###"
+import { AbsoluteFill } from "cut";
+
+export default function CodeHighlight() {
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#0a0e1a", justifyContent: "center", alignItems: "center" }}>
+      <div style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 36, fontWeight: 700 }}>
+        <span style={{ color: "#ff2a55" }}>const </span>
+        <span style={{ color: "#00e5ff" }}>value</span>
+      </div>
+    </AbsoluteFill>
+  );
+}
+"###;
+    let comp = CompiledComposition::from_single_source("code.tsx", src, RuntimeConfig::default())
+        .expect("compiles");
+    let cfg = VideoConfig {
+        id: "CodeHighlight".into(),
+        width: 360,
+        height: 120,
+        fps: 30.0,
+        duration_in_frames: 10,
+    };
+    let mut fonts = FontManager::new(false, None);
+    let mut assets = AssetPrefetchCache::default();
+    let out = render_compiled_frame(
+        &comp,
+        &CompiledFrameParams {
+            composition_id: None,
+            frame: 0,
+            input_props: &serde_json::json!({}),
+            config_override: Some(&cfg),
+        },
+        &mut fonts,
+        &mut assets,
+        None,
+    )
+    .expect("renders syntax spans");
+
+    let text_node = &out.evaluation.root.children[0];
+    assert_eq!(text_node.kind, "text");
+    assert_eq!(text_node.rich_spans.len(), 2);
+
+    let mut has_red = false;
+    let mut has_cyan = false;
+    for px in out.image.rgba.chunks_exact(4) {
+        if px[0] > 180 && px[1] < 90 && px[2] < 120 {
+            has_red = true;
+        }
+        if px[0] < 80 && px[1] > 170 && px[2] > 190 {
+            has_cyan = true;
+        }
+    }
+    assert!(
+        has_red && has_cyan,
+        "expected both red and cyan syntax tokens in rendered frame (red={has_red}, cyan={has_cyan})"
+    );
+}
+
+#[test]
+fn css_borders_percentage_radius_clip_path_transform_origin_and_backdrop() {
+    let src = r###"
+import { AbsoluteFill } from "cut";
+
+export default function ModernCssShowcase() {
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#090d16" }}>
+      <div
+        style={{
+          position: "absolute",
+          left: 20,
+          top: 20,
+          width: 160,
+          height: 80,
+          backgroundColor: "#ef4444",
+          clipPath: "inset(0 50% 0 0)",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 200,
+          top: 20,
+          width: 80,
+          height: 80,
+          borderRadius: "50%",
+          backgroundColor: "rgba(15, 23, 42, 0.7)",
+          backdropFilter: "blur(8px)",
+          border: "3px solid #22d3ee",
+          boxShadow: "0 0 12px rgba(34, 211, 238, 0.6), 0 8px 20px rgba(0, 0, 0, 0.5)",
+          transformOrigin: "left top",
+          transform: "scale(1.0)",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: 20,
+          top: 120,
+          width: 260,
+          height: 48,
+          backgroundColor: "#111827",
+          borderLeft: "6px solid #f59e0b",
+          padding: 10,
+          color: "#ffffff",
+          fontSize: 18,
+          textTransform: "uppercase",
+          textShadow: "0 2px 8px rgba(56, 189, 248, 0.7)",
+        }}
+      >
+        hello cut
+      </div>
+    </AbsoluteFill>
+  );
+}
+"###;
+    let comp = CompiledComposition::from_single_source("css.tsx", src, RuntimeConfig::default())
+        .expect("compiles");
+    let cfg = VideoConfig {
+        id: "ModernCss".into(),
+        width: 320,
+        height: 200,
+        fps: 30.0,
+        duration_in_frames: 10,
+    };
+    let mut fonts = FontManager::new(false, None);
+    let mut assets = AssetPrefetchCache::default();
+    let out = render_compiled_frame(
+        &comp,
+        &CompiledFrameParams {
+            composition_id: None,
+            frame: 0,
+            input_props: &serde_json::json!({}),
+            config_override: Some(&cfg),
+        },
+        &mut fonts,
+        &mut assets,
+        None,
+    )
+    .expect("renders modern CSS");
+
+    // Left half of clipped red box at (50, 60) is red; right half at (140, 60) is clipped to dark bg.
+    let left_idx = ((60 * 320 + 50) * 4) as usize;
+    let right_idx = ((60 * 320 + 140) * 4) as usize;
+    assert!(
+        out.image.rgba[left_idx] > 200 && out.image.rgba[left_idx + 1] < 100,
+        "expected visible red in unclipped left half"
+    );
+    assert!(
+        out.image.rgba[right_idx] < 40,
+        "expected clipped right half to reveal dark background"
+    );
+
+    // Amber left border at (22, 144) must be visible.
+    let border_idx = ((144 * 320 + 22) * 4) as usize;
+    assert!(
+        out.image.rgba[border_idx] > 200 && out.image.rgba[border_idx + 1] > 120,
+        "expected amber borderLeft at (22,144), got {:?}",
+        &out.image.rgba[border_idx..border_idx + 4]
+    );
+}
+
+#[test]
+fn canvas2d_preserves_path_across_fill_stroke_and_state_ops() {
+    let src = r###"
+import { AbsoluteFill, Canvas } from "cut";
+
+export default function CanvasUpgraded() {
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#000000" }}>
+      <Canvas
+        width={200}
+        height={120}
+        draw={(ctx: any) => {
+          ctx.save();
+          ctx.translate(20, 20);
+          ctx.beginPath();
+          ctx.roundRect(0, 0, 120, 60, 12);
+          ctx.fillStyle = "#10b981";
+          ctx.fill();
+          ctx.strokeStyle = "#f43f5e";
+          ctx.lineWidth = 6;
+          ctx.lineCap = "round";
+          ctx.stroke();
+          ctx.setLineDash([8, 4]);
+          ctx.beginPath();
+          ctx.moveTo(0, 80);
+          ctx.lineTo(120, 80);
+          ctx.stroke();
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "700 18px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("CUT", 60, 36);
+          ctx.restore();
+        }}
+      />
+    </AbsoluteFill>
+  );
+}
+"###;
+    let comp = CompiledComposition::from_single_source("canvas2d.tsx", src, RuntimeConfig::default())
+        .expect("compiles");
+    let cfg = VideoConfig {
+        id: "CanvasUpgraded".into(),
+        width: 200,
+        height: 120,
+        fps: 30.0,
+        duration_in_frames: 10,
+    };
+    let mut fonts = FontManager::new(false, None);
+    let mut assets = AssetPrefetchCache::default();
+    let out = render_compiled_frame(
+        &comp,
+        &CompiledFrameParams {
+            composition_id: None,
+            frame: 0,
+            input_props: &serde_json::json!({}),
+            config_override: Some(&cfg),
+        },
+        &mut fonts,
+        &mut assets,
+        None,
+    )
+    .expect("renders upgraded canvas2d");
+
+    // Interior of translated roundRect at (50, 50) should be emerald green (#10b981).
+    let fill_idx = ((50 * 200 + 50) * 4) as usize;
+    assert!(
+        out.image.rgba[fill_idx + 1] > 140 && out.image.rgba[fill_idx] < 60,
+        "expected emerald fill at (50,50), got {:?}",
+        &out.image.rgba[fill_idx..fill_idx + 4]
+    );
+    // Border stroke of same path at (20, 50) must ALSO be painted rose red (#f43f5e) because fill() kept the path!
+    let stroke_idx = ((50 * 200 + 20) * 4) as usize;
+    assert!(
+        out.image.rgba[stroke_idx] > 180 && out.image.rgba[stroke_idx + 1] < 100,
+        "expected rose stroke on same path at (20,50), got {:?}",
+        &out.image.rgba[stroke_idx..stroke_idx + 4]
+    );
+}
+
+#[test]
+fn tailwind_classname_grid_gradients_colors_and_inline_override_render() {
+    let src = r###"
+import { AbsoluteFill } from "remotion";
+
+export default function TailwindTest() {
+  return (
+    <AbsoluteFill className="bg-slate-950 p-4 gap-4">
+      <div className="grid grid-cols-2 gap-4 w-full">
+        <div className="h-16 rounded-xl bg-cyan-500 border-2 border-white/50" />
+        <div
+          className="h-16 rounded-xl bg-rose-500"
+          style={{ backgroundColor: "#10b981" }}
+        />
+      </div>
+      <div className="h-12 w-full rounded-lg bg-gradient-to-r from-sky-500 to-purple-500" />
+    </AbsoluteFill>
+  );
+}
+"###;
+    let comp = CompiledComposition::from_single_source("tw.tsx", src, RuntimeConfig::default())
+        .expect("compiles Tailwind TSX");
+    let cfg = VideoConfig {
+        id: "TwTest".into(),
+        width: 320,
+        height: 180,
+        fps: 30.0,
+        duration_in_frames: 10,
+    };
+    let mut fonts = FontManager::new(false, None);
+    let mut assets = AssetPrefetchCache::default();
+    let out = render_compiled_frame(
+        &comp,
+        &CompiledFrameParams {
+            composition_id: None,
+            frame: 0,
+            input_props: &serde_json::json!({}),
+            config_override: Some(&cfg),
+        },
+        &mut fonts,
+        &mut assets,
+        None,
+    )
+    .expect("renders Tailwind layout");
+
+    // Left grid cell around (60, 48) should be cyan-500 (#06b6d4).
+    let left_idx = ((48 * 320 + 60) * 4) as usize;
+    assert!(
+        out.image.rgba[left_idx + 1] > 150 && out.image.rgba[left_idx + 2] > 180,
+        "expected cyan-500 in left Tailwind grid cell, got {:?}",
+        &out.image.rgba[left_idx..left_idx + 4]
+    );
+    // Right grid cell around (240, 48) must honor inline style override (#10b981 emerald over bg-rose-500).
+    let right_idx = ((48 * 320 + 240) * 4) as usize;
+    assert!(
+        out.image.rgba[right_idx + 1] > 150 && out.image.rgba[right_idx] < 60,
+        "expected inline emerald override in right cell, got {:?}",
+        &out.image.rgba[right_idx..right_idx + 4]
+    );
+}
+
+#[test]
+fn third_party_ecosystem_lucide_clsx_twmerge_google_fonts_context_and_node_modules() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let nm_pkg = dir.path().join("node_modules").join("tiny-scale-pkg");
+    std::fs::create_dir_all(nm_pkg.join("dist")).expect("create node_modules pkg");
+    std::fs::write(
+        nm_pkg.join("package.json"),
+        r#"{"name":"tiny-scale-pkg","exports":{".":{"import":"./dist/index.mjs"}}}"#,
+    )
+    .expect("write package.json");
+    std::fs::write(
+        nm_pkg.join("dist").join("math.mjs"),
+        "export const doubleIt = (x) => x * 2;\n",
+    )
+    .expect("write math.mjs");
+    std::fs::write(
+        nm_pkg.join("dist").join("index.mjs"),
+        "import { doubleIt } from './math.mjs';\nexport const scaleBar = (n) => doubleIt(n) + 20;\n",
+    )
+    .expect("write index.mjs");
+
+    let entry = r###"
+import React, { createContext, useContext } from "react";
+import { AbsoluteFill } from "remotion";
+import { loadFont } from "@remotion/google-fonts/JetBrainsMono";
+import { clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
+import { Zap } from "lucide-react";
+import { scaleBar } from "tiny-scale-pkg";
+
+const { fontFamily } = loadFont();
+const AccentCtx = createContext("#f43f5e");
+
+const Badge = () => {
+  const accent = useContext(AccentCtx);
+  const cls = twMerge(clsx("px-2 py-1 rounded-lg bg-red-500", "bg-emerald-500"));
+  return (
+    <div className={cls} style={{ width: scaleBar(50), height: 40, borderColor: accent }}>
+      <Zap size={24} className="text-cyan-400" />
+    </div>
+  );
+};
+
+export default function EcosystemTest() {
+  return (
+    <AccentCtx.Provider value="#22d3ee">
+      <AbsoluteFill className="bg-slate-950 p-6" style={{ fontFamily }}>
+        <Badge />
+      </AbsoluteFill>
+    </AccentCtx.Provider>
+  );
+}
+"###;
+    std::fs::write(dir.path().join("entry.tsx"), entry).expect("write entry.tsx");
+
+    let comp = CompiledComposition::from_virtual_files(
+        "entry.tsx",
+        &BTreeMap::new(),
+        Some(dir.path()),
+        RuntimeConfig::default(),
+    )
+    .expect("compiles third-party ecosystem + node_modules ESM");
+
+    let cfg = VideoConfig {
+        id: "EcoTest".into(),
+        width: 240,
+        height: 120,
+        fps: 30.0,
+        duration_in_frames: 10,
+    };
+    let mut fonts = FontManager::new(false, None);
+    let mut assets = AssetPrefetchCache::default();
+    let out = render_compiled_frame(
+        &comp,
+        &CompiledFrameParams {
+            composition_id: None,
+            frame: 0,
+            input_props: &serde_json::json!({}),
+            config_override: Some(&cfg),
+        },
+        &mut fonts,
+        &mut assets,
+        None,
+    )
+    .expect("renders third-party ecosystem");
+
+    // Root should have JetBrains Mono resolved from @remotion/google-fonts/JetBrainsMono.
+    assert_eq!(
+        out.evaluation.root.style.font_family.as_deref(),
+        Some("JetBrains Mono")
+    );
+    // Badge child should have width = scaleBar(50) = 120 and emerald background from twMerge override.
+    let badge = &out.evaluation.root.children[0];
+    assert_eq!(badge.style.background_color.as_deref(), Some("#10b981"));
+    assert_eq!(badge.style.border_color.as_deref(), Some("#22d3ee"));
+    // Lucide <Zap /> SVG child rendered inside badge.
+    assert_eq!(badge.children[0].kind, "svg");
+}
+
+#[test]
+fn benchmark_compositions_compile_and_render_cleanly() {
+    let bench_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../benchmarks/remotion-vs-cut");
+    if !bench_dir.is_dir() {
+        return;
+    }
+    let comp = CompiledComposition::from_virtual_files(
+        "Root.tsx",
+        &BTreeMap::new(),
+        Some(&bench_dir),
+        RuntimeConfig::default(),
+    )
+    .expect("benchmark Root.tsx compiles cleanly");
+
+    let metas = comp
+        .list_compositions(&serde_json::json!({}))
+        .expect("lists benchmark compositions");
+    assert_eq!(metas.len(), 4);
+
+    let cfg = VideoConfig {
+        id: "BenchPreview".into(),
+        width: 480,
+        height: 270,
+        fps: 30.0,
+        duration_in_frames: 180,
+    };
+    let mut fonts = FontManager::new(false, None);
+    let mut assets = AssetPrefetchCache::default();
+    for id in [
+        "Bench01-CoreMotion",
+        "Bench02-TailwindEditorial",
+        "Bench03-ThirdPartyEcosystem",
+        "Bench04-CutCinemaSuperpowers",
+    ] {
+        let out = render_compiled_frame(
+            &comp,
+            &CompiledFrameParams {
+                composition_id: Some(id),
+                frame: 45,
+                input_props: &serde_json::json!({}),
+                config_override: Some(&cfg),
+            },
+            &mut fonts,
+            &mut assets,
+            None,
+        )
+        .expect("benchmark composition renders");
+        assert_eq!(out.image.width, 480);
+        assert_eq!(out.image.height, 270);
+    }
+}
+
+#[test]
+fn cinema_superpowers_and_remotion_parity_render_deterministically() {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "index.tsx".to_string(),
+        r##"
+        import React from "react";
+        import {
+          AbsoluteFill,
+          Composition,
+          getRemotionEnvironment,
+          interpolateColors,
+          registerRoot,
+          useCurrentFrame,
+        } from "remotion";
+        import { CameraRig, GlowOrb, KineticText, Particles, PostProcess } from "cut/fx";
+        import { zColor } from "@remotion/zod-types";
+        import { none } from "@remotion/transitions/none";
+
+        const color = zColor().default("#38bdf8").parse(undefined);
+        const env = getRemotionEnvironment();
+
+        const Cinema: React.FC = () => {
+          const frame = useCurrentFrame();
+          const tint = interpolateColors(frame, [0, 60], ["#22d3ee", "#f43f5e"], { colorSpace: "hsl" });
+          return (
+            <PostProcess bloom={0.7} chromaticAberration={2.0} vignette={0.4} grain={0.08}>
+              <AbsoluteFill className="bg-slate-950 items-center justify-center">
+                <CameraRig zoom={1.04} shake={0.3}>
+                  <GlowOrb color={tint} size={300} x="50%" y="50%" opacity={0.5} />
+                  <Particles mode="embers" count={24} seed="test-embers" colors={[color, "#f472b6"]} />
+                  <div
+                    className="p-6 rounded-2xl border border-white/20 drop-shadow-lg"
+                    style={{
+                      backgroundImage: "conic-gradient(from 45deg, #0ea5e9, #a855f7, #f43f5e, #0ea5e9)",
+                      transform: "perspective(900px) rotateY(10deg)",
+                    }}
+                  >
+                    <KineticText
+                      text={env.isCutNative ? "CUT CINEMA " + none().name : "FALLBACK"}
+                      gradient="linear-gradient(90deg, #ffffff, #38bdf8)"
+                      className="text-3xl font-black"
+                    />
+                  </div>
+                </CameraRig>
+              </AbsoluteFill>
+            </PostProcess>
+          );
+        };
+
+        const Root = () => (
+          <Composition id="Cinema" component={Cinema} durationInFrames={60} fps={30} width={320} height={180} />
+        );
+        registerRoot(Root);
+        "##
+        .to_string(),
+    );
+
+    let comp = CompiledComposition::from_virtual_files(
+        "index.tsx",
+        &files,
+        None,
+        RuntimeConfig::default(),
+    )
+    .expect("compiles registerRoot + cinema superpowers");
+
+    let metas = comp
+        .list_compositions(&serde_json::json!({}))
+        .expect("lists registerRoot composition");
+    assert_eq!(metas.len(), 1);
+    assert_eq!(metas[0].id, "Cinema");
+
+    let mut fonts = FontManager::new(false, None);
+    let mut assets = AssetPrefetchCache::default();
+    let params = CompiledFrameParams {
+        composition_id: Some("Cinema"),
+        frame: 20,
+        input_props: &serde_json::json!({}),
+        config_override: None,
+    };
+    let out_a = render_compiled_frame(&comp, &params, &mut fonts, &mut assets, None)
+        .expect("first render succeeds");
+    let out_b = render_compiled_frame(&comp, &params, &mut fonts, &mut assets, None)
+        .expect("second render succeeds");
+
+    assert_eq!(out_a.evaluation.root.kind, "post_process");
+    assert_eq!(out_a.image.data, out_b.image.data);
+    assert!(out_a.image.data.iter().any(|&b| b > 40));
+}
+
+
+

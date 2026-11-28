@@ -1,15 +1,21 @@
 use crate::error::CompError;
 use crate::html_layer::render_html_layer_node;
-use crate::layout::{parse_px, LaidOutNode, LayoutRect};
+use crate::layout::{apply_text_transform_str, parse_px, LaidOutNode, LayoutRect};
 use crate::math::parse_css_color;
 use crate::scene::{
-    AssetPrefetchCache, CanvasDrawOp, CssLength, LightLeakNodeProps, NodeStyle, SvgPathNodeProps,
-    TransitionNodeProps,
+    AssetPrefetchCache, CanvasDrawOp, CssLength, LightLeakNodeProps, NodeStyle,
+    ParticleFieldNodeProps, PostProcessNodeProps, RichTextSpan, SceneNode, SvgDocNodeProps,
+    SvgPathNodeProps, TransitionNodeProps,
 };
 use crate::scene3d::render_scene3d;
 use crate::stdlib::{parse_path, PathInstruction};
-use cut_core::{TextAlign, TextClipData, TextSpan, TextSpanStyle};
-use cut_gfx::{render_text_clip, FontManager, RgbaBuffer};
+use cut_core::{
+    GradientStop as CoreGradientStop, SvgData, TextAlign, TextClipData, TextGradient, TextShadow,
+    TextSpan, TextSpanStyle,
+};
+use cut_gfx::{
+    measure_text_clip, render_svg_clip_with_fonts, render_text_clip, FontManager, RgbaBuffer,
+};
 use std::io::Cursor;
 use tiny_skia::{
     BlendMode as SkiaBlendMode, Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient,
@@ -67,10 +73,14 @@ struct InheritedTextStyle {
     color: [f64; 4],
     font_size: f64,
     font_weight: u16,
+    italic: bool,
     font_family: String,
     text_align: TextAlign,
     line_height: f64,
     letter_spacing: f64,
+    text_transform: Option<String>,
+    text_shadow: Option<String>,
+    white_space: Option<String>,
 }
 
 impl Default for InheritedTextStyle {
@@ -79,10 +89,14 @@ impl Default for InheritedTextStyle {
             color: [1.0, 1.0, 1.0, 1.0],
             font_size: 24.0,
             font_weight: 400,
+            italic: false,
             font_family: "DejaVu Sans".to_string(),
             text_align: TextAlign::Left,
             line_height: 1.25,
             letter_spacing: 0.0,
+            text_transform: None,
+            text_shadow: None,
+            white_space: None,
         }
     }
 }
@@ -101,21 +115,22 @@ impl InheritedTextStyle {
         if let Some(ref fw) = style.font_weight {
             next.font_weight = parse_font_weight(fw);
         }
+        if let Some(ref fs) = style.font_style {
+            next.italic = matches!(
+                fs.trim().to_ascii_lowercase().as_str(),
+                "italic" | "oblique"
+            );
+        }
         if let Some(ref fam) = style.font_family {
-            let clean = fam
-                .split(',')
-                .next()
-                .unwrap_or(fam)
-                .trim()
-                .trim_matches(['"', '\'']);
-            if !clean.is_empty() {
-                next.font_family = clean.to_string();
+            let trimmed = fam.trim();
+            if !trimmed.is_empty() {
+                next.font_family = trimmed.to_string();
             }
         }
         if let Some(ref ta) = style.text_align {
             next.text_align = match ta.trim().to_ascii_lowercase().as_str() {
                 "center" => TextAlign::Center,
-                "right" => TextAlign::Right,
+                "right" | "end" => TextAlign::Right,
                 "justify" => TextAlign::Justified,
                 _ => TextAlign::Left,
             };
@@ -144,6 +159,28 @@ impl InheritedTextStyle {
         }
         if let Some(px) = parse_px(&style.letter_spacing) {
             next.letter_spacing = f64::from(px);
+        }
+        if let Some(ref tt) = style.text_transform {
+            let clean = tt.trim().to_ascii_lowercase();
+            if clean == "none" || clean.is_empty() {
+                next.text_transform = None;
+            } else {
+                next.text_transform = Some(clean);
+            }
+        }
+        if let Some(ref ts) = style.text_shadow {
+            let clean = ts.trim();
+            if clean.eq_ignore_ascii_case("none") || clean.is_empty() {
+                next.text_shadow = None;
+            } else {
+                next.text_shadow = Some(clean.to_string());
+            }
+        }
+        if let Some(ref ws) = style.white_space {
+            let clean = ws.trim().to_ascii_lowercase();
+            if !clean.is_empty() {
+                next.white_space = Some(clean);
+            }
         }
         next
     }
@@ -217,7 +254,7 @@ fn render_node_recursive(
         let transform = style
             .transform
             .as_deref()
-            .map(|t| parse_css_transform(t, laid.abs_rect))
+            .map(|t| parse_css_transform(t, style.transform_origin.as_deref(), laid.abs_rect))
             .unwrap_or_else(Transform::identity);
         let paint = PixmapPaint {
             opacity: if node_opacity < 0.999 && !laid.children.is_empty() {
@@ -252,46 +289,49 @@ fn render_node_direct(
 ) -> Result<(), CompError> {
     let style = &laid.node.style;
     let rect = laid.abs_rect;
-    let radius = parse_px(&style.border_radius).unwrap_or(0.0).max(0.0);
+    let radii = resolve_border_radii(style, rect);
+    let has_radius = radii.iter().any(|&r| r > 0.5);
 
-    // 1. Box shadow (drawn underneath background fill).
+    // Optional CSS clip-path (clips the node's own backdrop, shadow, fill, border, content, and children).
+    let clip_path_mask = style.clip_path.as_deref().and_then(|cp| {
+        if rect.width > 0.0 && rect.height > 0.0 {
+            build_css_clip_path_mask(target.width(), target.height(), rect, cp, clip_mask)
+        } else {
+            None
+        }
+    });
+    let self_mask = clip_path_mask.as_ref().or(clip_mask);
+
+    // 0. Optional CSS backdrop-filter (e.g. frosted glass blur behind translucent cards).
+    if let Some(ref bf) = style.backdrop_filter {
+        if rect.width > 0.0 && rect.height > 0.0 && !bf.trim().eq_ignore_ascii_case("none") {
+            draw_backdrop_filter(target, rect, radii, bf, opacity, self_mask);
+        }
+    }
+
+    // 1. Box shadows (multi-layer, drawn underneath background fill).
     if let Some(ref shadow_str) = style.box_shadow {
-        if rect.width > 0.0 && rect.height > 0.0 {
-            draw_box_shadow(target, rect, radius, shadow_str, opacity, clip_mask);
+        if rect.width > 0.0
+            && rect.height > 0.0
+            && !shadow_str.trim().eq_ignore_ascii_case("none")
+        {
+            draw_box_shadows(target, rect, radii, shadow_str, opacity, self_mask);
         }
     }
 
-    // 2. Background fill (solid color or linear/radial gradient).
-    let bg_spec = style
-        .background
-        .as_deref()
-        .or(style.background_color.as_deref());
-    if let Some(bg) = bg_spec {
-        if rect.width > 0.0 && rect.height > 0.0 {
-            draw_background(target, rect, radius, bg, opacity, clip_mask);
-        }
+    // 2. Background fill (backgroundColor + multi-layer linear/radial/conic gradients + tiled backgroundSize).
+    // Skip painting box background when `background-clip: text` is active so gradient paints only inside glyphs.
+    if rect.width > 0.0 && rect.height > 0.0 && !is_bg_clip_text(style) {
+        draw_background_spec(target, rect, radii, style, opacity, self_mask);
     }
 
-    // 3. Border stroke.
-    if let (Some(bw), Some(ref bc)) = (parse_px(&style.border_width), &style.border_color) {
-        if bw > 0.0 && rect.width > 0.0 && rect.height > 0.0 {
-            if let Some(rgba) = parse_css_color(bc) {
-                if let Some(path) = build_rounded_rect_path(rect, radius) {
-                    let mut paint = Paint::default();
-                    paint.set_color(rgba_to_skia(rgba, opacity));
-                    paint.anti_alias = true;
-                    let stroke = Stroke {
-                        width: bw,
-                        ..Stroke::default()
-                    };
-                    target.stroke_path(&path, &paint, &stroke, Transform::identity(), clip_mask);
-                }
-            }
-        }
+    // 3. Border stroke (shorthand `border`, per-side `borderTop/Right/Bottom/Left`, and uniform rounded borders).
+    if rect.width > 0.0 && rect.height > 0.0 {
+        draw_borders(target, rect, radii, style, opacity, self_mask);
     }
 
-    // 4. Optional rounded-rect / overflow:hidden child clip mask.
-    let overflow_hidden = style.overflow.as_deref() == Some("hidden") || radius > 0.5;
+    // 4. Optional rounded-rect / overflow:hidden child & leaf clip mask.
+    let overflow_hidden = matches!(style.overflow.as_deref(), Some("hidden" | "clip")) || has_radius;
     let local_clip_mask = if overflow_hidden
         && rect.width > 0.0
         && rect.height > 0.0
@@ -303,35 +343,41 @@ fn render_node_direct(
                     | "gif"
                     | "lottie"
                     | "canvas2d"
+                    | "svg"
                     | "svg_path"
                     | "scene3d"
                     | "html_layer"
             )) {
-        build_clip_mask(target.width(), target.height(), rect, radius, clip_mask)
+        build_clip_mask_corners(target.width(), target.height(), rect, radii, self_mask)
     } else {
         None
     };
-    let active_mask = local_clip_mask.as_ref().or(clip_mask);
+    let active_mask = local_clip_mask.as_ref().or(self_mask);
 
     // 5. Leaf content rendering by node kind.
     match laid.node.kind.as_str() {
         "text" => {
-            if let Some(ref text) = laid.node.text {
-                if !text.is_empty() {
-                    draw_text_node(
-                        target,
-                        inset_by_padding(rect, style),
-                        text,
-                        text_style,
-                        opacity,
-                        active_mask,
-                        ctx.fonts,
-                    )?;
-                }
+            let has_text = laid.node.text.as_deref().is_some_and(|t| !t.is_empty())
+                || !laid.node.rich_spans.is_empty();
+            if has_text {
+                draw_text_node(
+                    target,
+                    inset_by_padding(rect, style),
+                    &laid.node,
+                    text_style,
+                    opacity,
+                    active_mask,
+                    ctx.fonts,
+                )?;
+            }
+        }
+        "svg" => {
+            if let Some(ref svg_doc) = laid.node.svg_doc {
+                draw_svg_doc_node(target, rect, svg_doc, opacity, active_mask, ctx.fonts)?;
             }
         }
         "canvas2d" => {
-            draw_canvas2d_node(target, laid, opacity, active_mask)?;
+            draw_canvas2d_node(target, laid, opacity, active_mask, ctx.fonts)?;
         }
         "svg_path" => {
             if let Some(ref sp) = laid.node.svg_path {
@@ -341,6 +387,11 @@ fn render_node_direct(
         "light_leak" => {
             if let Some(ref leak) = laid.node.light_leak {
                 draw_light_leak_node(target, rect, leak, opacity, active_mask);
+            }
+        }
+        "particles" => {
+            if let Some(ref pfield) = laid.node.particles {
+                draw_particles_node(target, rect, pfield, opacity, active_mask);
             }
         }
         "scene3d" => {
@@ -402,6 +453,13 @@ fn render_node_direct(
         render_node_recursive(target, child, text_style, opacity, active_mask, ctx)?;
     }
 
+    // 7. Native cinematic post-processing pass (works both as wrapper around children and as overlay sibling).
+    if laid.node.kind == "post_process" {
+        if let Some(ref pp) = laid.node.post_process {
+            apply_post_process_node(target, pp, opacity);
+        }
+    }
+
     Ok(())
 }
 
@@ -423,6 +481,14 @@ fn inset_by_padding(rect: LayoutRect, style: &NodeStyle) -> LayoutRect {
         }
         None => (0.0, 0.0, 0.0, 0.0),
     };
+    if let Some(v) = parse_px(&style.padding_inline) {
+        left = v;
+        right = v;
+    }
+    if let Some(v) = parse_px(&style.padding_block) {
+        top = v;
+        bottom = v;
+    }
     if let Some(v) = parse_px(&style.padding_top) {
         top = v;
     }
@@ -443,59 +509,442 @@ fn inset_by_padding(rect: LayoutRect, style: &NodeStyle) -> LayoutRect {
     }
 }
 
+fn build_rich_text_spans(
+    node: &SceneNode,
+    text_style: &InheritedTextStyle,
+    opacity: f32,
+) -> Vec<TextSpan> {
+    if !node.rich_spans.is_empty() {
+        return node
+            .rich_spans
+            .iter()
+            .map(|rs: &RichTextSpan| {
+                let tt = rs
+                    .style
+                    .text_transform
+                    .as_deref()
+                    .or(text_style.text_transform.as_deref());
+                let span_text = apply_text_transform_str(&rs.text, tt);
+                let span_op = rs.style.opacity.unwrap_or(1.0).clamp(0.0, 1.0);
+                let span_color = rs
+                    .style
+                    .color
+                    .as_deref()
+                    .and_then(parse_css_color)
+                    .map(|mut rgba| {
+                        rgba[3] = (rgba[3] * f64::from(opacity) * span_op).clamp(0.0, 1.0);
+                        rgba
+                    })
+                    .or_else(|| {
+                        if span_op < 0.999 {
+                            let mut rgba = text_style.color;
+                            rgba[3] = (rgba[3] * f64::from(opacity) * span_op).clamp(0.0, 1.0);
+                            Some(rgba)
+                        } else {
+                            None
+                        }
+                    });
+                let span_italic = rs.style.font_style.as_deref().map(|fs| {
+                    matches!(
+                        fs.trim().to_ascii_lowercase().as_str(),
+                        "italic" | "oblique"
+                    )
+                });
+                let span_family = rs
+                    .style
+                    .font_family
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+                TextSpan {
+                    text: span_text,
+                    style: TextSpanStyle {
+                        font_family: span_family,
+                        font_size: parse_px(&rs.style.font_size).map(|p| f64::from(p).max(6.0)),
+                        weight: rs.style.font_weight.as_ref().map(parse_font_weight),
+                        italic: span_italic,
+                        width_stretch: None,
+                        color: span_color,
+                        tracking: parse_px(&rs.style.letter_spacing).map(f64::from),
+                        opentype_features: Vec::new(),
+                    },
+                }
+            })
+            .collect();
+    }
+
+    let raw = node.text.as_deref().unwrap_or("");
+    let transformed = apply_text_transform_str(raw, text_style.text_transform.as_deref());
+    vec![TextSpan {
+        text: transformed,
+        style: TextSpanStyle::default(),
+    }]
+}
+
+fn parse_text_shadow(spec: &str, opacity: f32) -> Option<TextShadow> {
+    let first_layer = split_top_level_commas(spec).into_iter().next()?;
+    let tokens = split_css_tokens(&first_layer);
+    let mut lengths: Vec<f64> = Vec::new();
+    let mut color = [0.0f64, 0.0, 0.0, 0.6];
+    for tok in tokens {
+        if let Some(c) = parse_css_color(&tok) {
+            color = c;
+        } else if let Ok(v) = tok.trim_end_matches("px").parse::<f64>() {
+            lengths.push(v);
+        }
+    }
+    if lengths.len() < 2 {
+        return None;
+    }
+    color[3] = (color[3] * f64::from(opacity)).clamp(0.0, 1.0);
+    Some(TextShadow {
+        color,
+        offset_x: lengths[0],
+        offset_y: lengths[1],
+        blur: lengths.get(2).copied().unwrap_or(0.0).max(0.0),
+    })
+}
+
+fn is_bg_clip_text(style: &NodeStyle) -> bool {
+    style
+        .background_clip
+        .as_deref()
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("text"))
+}
+
+fn parse_text_gradient(style: &NodeStyle, opacity: f32) -> Option<TextGradient> {
+    if !is_bg_clip_text(style) {
+        return None;
+    }
+    let raw = style
+        .background_image
+        .as_deref()
+        .or(style.background.as_deref())?
+        .trim();
+    let first_layer = split_top_level_commas(raw).into_iter().next()?;
+    let inner = strip_css_fn(first_layer.trim(), "linear-gradient")
+        .or_else(|| strip_css_fn(first_layer.trim(), "repeating-linear-gradient"))?;
+    let args = split_top_level_commas(inner);
+    if args.len() < 2 {
+        return None;
+    }
+    let mut css_deg = 180.0f64;
+    let mut stop_start_idx = 0usize;
+    let first = args[0].trim().to_ascii_lowercase();
+    if let Some(deg_str) = first.strip_suffix("deg") {
+        if let Ok(a) = deg_str.trim().parse::<f64>() {
+            css_deg = a;
+            stop_start_idx = 1;
+        }
+    } else if first.starts_with("to ") {
+        css_deg = match first.as_str() {
+            "to top" => 0.0,
+            "to right" => 90.0,
+            "to bottom" => 180.0,
+            "to left" => 270.0,
+            "to top right" | "to right top" => 45.0,
+            "to bottom right" | "to right bottom" => 135.0,
+            "to bottom left" | "to left bottom" => 225.0,
+            "to top left" | "to left top" => 315.0,
+            _ => 180.0,
+        };
+        stop_start_idx = 1;
+    }
+    let skia_stops = parse_gradient_stops(&args[stop_start_idx..], opacity);
+    if skia_stops.len() < 2 {
+        return None;
+    }
+    let stops = skia_stops
+        .into_iter()
+        .map(|s| {
+            let c = s.color();
+            CoreGradientStop {
+                offset: f64::from(s.position()),
+                color: [
+                    f64::from(c.red()),
+                    f64::from(c.green()),
+                    f64::from(c.blue()),
+                    f64::from(c.alpha()),
+                ],
+            }
+        })
+        .collect();
+    Some(TextGradient {
+        angle_deg: css_deg - 90.0,
+        stops,
+    })
+}
+
 fn draw_text_node(
     target: &mut Pixmap,
     rect: LayoutRect,
-    text: &str,
+    node: &SceneNode,
     text_style: &InheritedTextStyle,
     opacity: f32,
     clip_mask: Option<&Mask>,
     fonts: &mut FontManager,
 ) -> Result<(), CompError> {
-    let w = rect.width.ceil().max(8.0) as u32;
-    let h = rect
-        .height
-        .ceil()
-        .max((text_style.font_size * 1.4).ceil() as f32) as u32;
+    let gradient_fill = parse_text_gradient(&node.style, opacity);
     let mut color = text_style.color;
     color[3] = (color[3] * f64::from(opacity)).clamp(0.0, 1.0);
+    let mut spans = build_rich_text_spans(node, text_style, opacity);
+    if gradient_fill.is_some() {
+        // Ensure glyph coverage mask is opaque so gradient fill paints across text-transparent glyphs.
+        color = [1.0, 1.0, 1.0, f64::from(opacity).clamp(0.0, 1.0)];
+        for sp in &mut spans {
+            sp.style.color = None;
+        }
+    }
+    let shadow = text_style
+        .text_shadow
+        .as_deref()
+        .and_then(|s| parse_text_shadow(s, opacity));
 
-    let data = TextClipData {
-        spans: vec![TextSpan {
-            text: text.to_string(),
-            style: TextSpanStyle::default(),
-        }],
+    let mut data = TextClipData {
+        spans,
         font_family: text_style.font_family.clone(),
         font_size: text_style.font_size,
         weight: text_style.font_weight,
-        italic: false,
+        italic: text_style.italic,
         color,
         tracking: text_style.letter_spacing,
         leading: text_style.line_height,
         align: text_style.text_align,
-        // `TextClipData.box_width` / `box_height` are normalized (0..=1) fractions of (w, h).
         box_width: Some(1.0),
         box_height: Some(1.0),
         auto_fit: false,
         stroke: None,
-        shadow: None,
+        shadow,
         background: None,
-        gradient_fill: None,
+        gradient_fill,
         text_on_path: None,
         animator: None,
     };
 
-    let buf =
-        render_text_clip(&data, w, h, 0, fonts).map_err(|e| CompError::Render(e.to_string()))?;
+    let no_wrap = matches!(text_style.white_space.as_deref(), Some("nowrap" | "pre"));
+    let mut box_w_f = rect.width.ceil().max(8.0);
+    let mut dst_x = rect.x;
+    if no_wrap {
+        let (natural_w, _) = measure_text_clip(&data, None, fonts);
+        if natural_w > box_w_f {
+            let extra = natural_w - box_w_f;
+            match text_style.text_align {
+                TextAlign::Center => dst_x -= extra * 0.5,
+                TextAlign::Right => dst_x -= extra,
+                _ => {}
+            }
+            box_w_f = natural_w.ceil();
+        }
+    }
+
+    let w = box_w_f as u32;
+    let h = rect
+        .height
+        .ceil()
+        .max((text_style.font_size * 1.4).ceil() as f32) as u32;
+
+    let pad = data
+        .shadow
+        .map(|sh| {
+            (sh.blur.abs().ceil() + sh.offset_x.abs().ceil().max(sh.offset_y.abs().ceil()) + 4.0)
+                .clamp(0.0, 48.0) as u32
+        })
+        .unwrap_or(0);
+
+    let render_w = w.saturating_add(pad.saturating_mul(2));
+    let render_h = h.saturating_add(pad.saturating_mul(2));
+    if pad > 0 {
+        data.box_width = Some(f64::from(w) / f64::from(render_w));
+        data.box_height = Some(f64::from(h) / f64::from(render_h));
+    }
+
+    let buf = render_text_clip(&data, render_w, render_h, 0, fonts)
+        .map_err(|e| CompError::Render(e.to_string()))?;
     blit_straight_rgba(
         target,
         &buf,
-        rect.x.round() as i32,
-        rect.y.round() as i32,
+        dst_x.round() as i32 - pad as i32,
+        rect.y.round() as i32 - pad as i32,
         1.0,
         clip_mask,
     );
     Ok(())
+}
+
+fn draw_svg_doc_node(
+    target: &mut Pixmap,
+    rect: LayoutRect,
+    spec: &SvgDocNodeProps,
+    opacity: f32,
+    clip_mask: Option<&Mask>,
+    fonts: &FontManager,
+) -> Result<(), CompError> {
+    if spec.xml.trim().is_empty() || rect.width <= 0.0 || rect.height <= 0.0 {
+        return Ok(());
+    }
+    let w = rect.width.ceil().max(1.0) as u32;
+    let h = rect.height.ceil().max(1.0) as u32;
+    let svg_data = SvgData {
+        xml: spec.xml.clone(),
+        preserve_aspect: spec.preserve_aspect,
+    };
+    let buf = render_svg_clip_with_fonts(&svg_data, w, h, fonts)
+        .map_err(|e| CompError::Render(e.to_string()))?;
+    draw_fitted_rgba(target, &buf, rect, "fill", opacity, clip_mask);
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+enum CanvasPathCmd {
+    MoveTo(f32, f32),
+    LineTo(f32, f32),
+    QuadTo(f32, f32, f32, f32),
+    CubicTo(f32, f32, f32, f32, f32, f32),
+    Arc {
+        cx: f32,
+        cy: f32,
+        r: f32,
+        start: f32,
+        end: f32,
+        ccw: bool,
+    },
+    Rect(f32, f32, f32, f32),
+    RoundRect(f32, f32, f32, f32, f32),
+    Close,
+}
+
+#[derive(Debug, Clone)]
+struct CanvasState {
+    fill_color: [f64; 4],
+    stroke_color: [f64; 4],
+    line_width: f32,
+    line_cap: LineCap,
+    line_join: LineJoin,
+    line_dash: Vec<f32>,
+    line_dash_offset: f32,
+    global_alpha: f32,
+    transform: Transform,
+}
+
+impl Default for CanvasState {
+    fn default() -> Self {
+        Self {
+            fill_color: [1.0, 1.0, 1.0, 1.0],
+            stroke_color: [1.0, 1.0, 1.0, 1.0],
+            line_width: 1.0,
+            line_cap: LineCap::Butt,
+            line_join: LineJoin::Miter,
+            line_dash: Vec::new(),
+            line_dash_offset: 0.0,
+            global_alpha: 1.0,
+            transform: Transform::identity(),
+        }
+    }
+}
+
+fn build_canvas_path(cmds: &[CanvasPathCmd]) -> Option<Path> {
+    if cmds.is_empty() {
+        return None;
+    }
+    let mut pb = PathBuilder::new();
+    for cmd in cmds {
+        match *cmd {
+            CanvasPathCmd::MoveTo(x, y) => pb.move_to(x, y),
+            CanvasPathCmd::LineTo(x, y) => pb.line_to(x, y),
+            CanvasPathCmd::QuadTo(cpx, cpy, x, y) => pb.quad_to(cpx, cpy, x, y),
+            CanvasPathCmd::CubicTo(c1x, c1y, c2x, c2y, x, y) => {
+                pb.cubic_to(c1x, c1y, c2x, c2y, x, y);
+            }
+            CanvasPathCmd::Arc {
+                cx,
+                cy,
+                r,
+                start,
+                end,
+                ccw,
+            } => append_arc_to_path(&mut pb, cx, cy, r, start, end, ccw),
+            CanvasPathCmd::Rect(x, y, w, h) => {
+                if let Some(r) = Rect::from_xywh(x, y, w, h) {
+                    pb.push_rect(r);
+                }
+            }
+            CanvasPathCmd::RoundRect(x, y, w, h, rad) => {
+                push_rounded_rect_to_builder(
+                    &mut pb,
+                    LayoutRect {
+                        x,
+                        y,
+                        width: w,
+                        height: h,
+                    },
+                    [rad; 4],
+                );
+            }
+            CanvasPathCmd::Close => pb.close(),
+        }
+    }
+    pb.finish()
+}
+
+fn make_canvas_stroke(state: &CanvasState) -> Stroke {
+    let dash = if state.line_dash.len() >= 2 {
+        StrokeDash::new(state.line_dash.clone(), state.line_dash_offset)
+    } else if state.line_dash.len() == 1 && state.line_dash[0] > 0.0 {
+        StrokeDash::new(
+            vec![state.line_dash[0], state.line_dash[0]],
+            state.line_dash_offset,
+        )
+    } else {
+        None
+    };
+    Stroke {
+        width: state.line_width,
+        line_cap: state.line_cap,
+        line_join: state.line_join,
+        dash,
+        ..Stroke::default()
+    }
+}
+
+fn parse_canvas_font(font: &str) -> (f64, u16, bool, String) {
+    let mut size = 16.0f64;
+    let mut weight = 400u16;
+    let mut italic = false;
+    let mut family = "DejaVu Sans".to_string();
+    let trimmed = font.trim();
+    if trimmed.is_empty() {
+        return (size, weight, italic, family);
+    }
+    let tokens: Vec<&str> = trimmed.split_whitespace().collect();
+    let mut size_idx: Option<usize> = None;
+    for (idx, tok) in tokens.iter().enumerate() {
+        let lower = tok.to_ascii_lowercase();
+        if lower == "italic" || lower == "oblique" {
+            italic = true;
+        } else if lower == "bold" {
+            weight = 700;
+        } else if let Ok(w) = lower.parse::<u16>() {
+            if (100..=900).contains(&w) {
+                weight = w;
+            }
+        } else if let Some(px_str) = lower.split('/').next().and_then(|s| s.strip_suffix("px")) {
+            if let Ok(px) = px_str.parse::<f64>() {
+                size = px.max(6.0);
+                size_idx = Some(idx);
+                break;
+            }
+        }
+    }
+    if let Some(idx) = size_idx {
+        if idx + 1 < tokens.len() {
+            let fam = tokens[idx + 1..].join(" ");
+            if !fam.trim().is_empty() {
+                family = fam;
+            }
+        }
+    }
+    (size, weight, italic, family)
 }
 
 fn draw_canvas2d_node(
@@ -503,6 +952,7 @@ fn draw_canvas2d_node(
     laid: &LaidOutNode,
     opacity: f32,
     clip_mask: Option<&Mask>,
+    fonts: &mut FontManager,
 ) -> Result<(), CompError> {
     let cw = laid
         .node
@@ -515,20 +965,27 @@ fn draw_canvas2d_node(
     let mut pm = Pixmap::new(cw, ch)
         .ok_or_else(|| CompError::Render("Failed to allocate Canvas2D pixmap.".into()))?;
 
-    let mut fill_color = [1.0f64, 1.0, 1.0, 1.0];
-    let mut stroke_color = [1.0f64, 1.0, 1.0, 1.0];
-    let mut line_width = 1.0f32;
-    let mut global_alpha = 1.0f32;
-    let mut pb = PathBuilder::new();
+    let mut state = CanvasState::default();
+    let mut stack: Vec<CanvasState> = Vec::new();
+    let mut path_cmds: Vec<CanvasPathCmd> = Vec::new();
 
     for op in &laid.node.canvas_ops {
         match op {
-            CanvasDrawOp::BeginPath => pb = PathBuilder::new(),
-            CanvasDrawOp::ClosePath => pb.close(),
-            CanvasDrawOp::MoveTo { x, y } => pb.move_to(*x as f32, *y as f32),
-            CanvasDrawOp::LineTo { x, y } => pb.line_to(*x as f32, *y as f32),
+            CanvasDrawOp::BeginPath => path_cmds.clear(),
+            CanvasDrawOp::ClosePath => path_cmds.push(CanvasPathCmd::Close),
+            CanvasDrawOp::MoveTo { x, y } => {
+                path_cmds.push(CanvasPathCmd::MoveTo(*x as f32, *y as f32));
+            }
+            CanvasDrawOp::LineTo { x, y } => {
+                path_cmds.push(CanvasPathCmd::LineTo(*x as f32, *y as f32));
+            }
             CanvasDrawOp::QuadraticCurveTo { cpx, cpy, x, y } => {
-                pb.quad_to(*cpx as f32, *cpy as f32, *x as f32, *y as f32);
+                path_cmds.push(CanvasPathCmd::QuadTo(
+                    *cpx as f32,
+                    *cpy as f32,
+                    *x as f32,
+                    *y as f32,
+                ));
             }
             CanvasDrawOp::BezierCurveTo {
                 cp1x,
@@ -538,14 +995,14 @@ fn draw_canvas2d_node(
                 x,
                 y,
             } => {
-                pb.cubic_to(
+                path_cmds.push(CanvasPathCmd::CubicTo(
                     *cp1x as f32,
                     *cp1y as f32,
                     *cp2x as f32,
                     *cp2y as f32,
                     *x as f32,
                     *y as f32,
-                );
+                ));
             }
             CanvasDrawOp::Arc {
                 x,
@@ -555,15 +1012,14 @@ fn draw_canvas2d_node(
                 end_angle,
                 counterclockwise,
             } => {
-                append_arc_to_path(
-                    &mut pb,
-                    *x as f32,
-                    *y as f32,
-                    (*radius as f32).max(0.0),
-                    *start_angle as f32,
-                    *end_angle as f32,
-                    *counterclockwise,
-                );
+                path_cmds.push(CanvasPathCmd::Arc {
+                    cx: *x as f32,
+                    cy: *y as f32,
+                    r: (*radius as f32).max(0.0),
+                    start: *start_angle as f32,
+                    end: *end_angle as f32,
+                    ccw: *counterclockwise,
+                });
             }
             CanvasDrawOp::Rect {
                 x,
@@ -571,11 +1027,27 @@ fn draw_canvas2d_node(
                 width,
                 height,
             } => {
-                if let Some(r) =
-                    Rect::from_xywh(*x as f32, *y as f32, *width as f32, *height as f32)
-                {
-                    pb.push_rect(r);
-                }
+                path_cmds.push(CanvasPathCmd::Rect(
+                    *x as f32,
+                    *y as f32,
+                    *width as f32,
+                    *height as f32,
+                ));
+            }
+            CanvasDrawOp::RoundRect {
+                x,
+                y,
+                width,
+                height,
+                radius,
+            } => {
+                path_cmds.push(CanvasPathCmd::RoundRect(
+                    *x as f32,
+                    *y as f32,
+                    *width as f32,
+                    *height as f32,
+                    (*radius as f32).max(0.0),
+                ));
             }
             CanvasDrawOp::FillRect {
                 x,
@@ -587,9 +1059,9 @@ fn draw_canvas2d_node(
                     Rect::from_xywh(*x as f32, *y as f32, *width as f32, *height as f32)
                 {
                     let mut paint = Paint::default();
-                    paint.set_color(rgba_to_skia(fill_color, global_alpha));
+                    paint.set_color(rgba_to_skia(state.fill_color, state.global_alpha));
                     paint.anti_alias = true;
-                    pm.fill_rect(r, &paint, Transform::identity(), None);
+                    pm.fill_rect(r, &paint, state.transform, None);
                 }
             }
             CanvasDrawOp::StrokeRect {
@@ -605,62 +1077,181 @@ fn draw_canvas2d_node(
                     rpb.push_rect(r);
                     if let Some(path) = rpb.finish() {
                         let mut paint = Paint::default();
-                        paint.set_color(rgba_to_skia(stroke_color, global_alpha));
+                        paint.set_color(rgba_to_skia(state.stroke_color, state.global_alpha));
                         paint.anti_alias = true;
-                        let stroke = Stroke {
-                            width: line_width,
-                            line_cap: LineCap::Round,
-                            line_join: LineJoin::Round,
-                            ..Stroke::default()
-                        };
-                        pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                        let stroke = make_canvas_stroke(&state);
+                        pm.stroke_path(&path, &paint, &stroke, state.transform, None);
                     }
+                }
+            }
+            CanvasDrawOp::ClearRect {
+                x,
+                y,
+                width,
+                height,
+            } => {
+                if let Some(r) =
+                    Rect::from_xywh(*x as f32, *y as f32, *width as f32, *height as f32)
+                {
+                    let mut paint = Paint::default();
+                    paint.set_color(Color::TRANSPARENT);
+                    paint.blend_mode = SkiaBlendMode::Clear;
+                    pm.fill_rect(r, &paint, state.transform, None);
                 }
             }
             CanvasDrawOp::SetFillStyle { color } => {
                 if let Some(c) = parse_css_color(color) {
-                    fill_color = c;
+                    state.fill_color = c;
                 }
             }
             CanvasDrawOp::SetStrokeStyle { color } => {
                 if let Some(c) = parse_css_color(color) {
-                    stroke_color = c;
+                    state.stroke_color = c;
                 }
             }
             CanvasDrawOp::SetLineWidth { width } => {
-                line_width = (*width as f32).max(0.1);
+                state.line_width = (*width as f32).max(0.1);
+            }
+            CanvasDrawOp::SetLineCap { cap } => {
+                state.line_cap = match cap.trim().to_ascii_lowercase().as_str() {
+                    "round" => LineCap::Round,
+                    "square" => LineCap::Square,
+                    _ => LineCap::Butt,
+                };
+            }
+            CanvasDrawOp::SetLineJoin { join } => {
+                state.line_join = match join.trim().to_ascii_lowercase().as_str() {
+                    "round" => LineJoin::Round,
+                    "bevel" => LineJoin::Bevel,
+                    _ => LineJoin::Miter,
+                };
+            }
+            CanvasDrawOp::SetLineDash { segments } => {
+                state.line_dash = segments
+                    .iter()
+                    .filter_map(|&v| {
+                        if v.is_finite() && v >= 0.0 {
+                            Some(v as f32)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect();
+            }
+            CanvasDrawOp::SetLineDashOffset { offset } => {
+                if offset.is_finite() {
+                    state.line_dash_offset = *offset as f32;
+                }
             }
             CanvasDrawOp::SetGlobalAlpha { alpha } => {
-                global_alpha = (*alpha as f32).clamp(0.0, 1.0);
+                state.global_alpha = (*alpha as f32).clamp(0.0, 1.0);
+            }
+            CanvasDrawOp::Save => stack.push(state.clone()),
+            CanvasDrawOp::Restore => {
+                if let Some(prev) = stack.pop() {
+                    state = prev;
+                }
+            }
+            CanvasDrawOp::Translate { x, y } => {
+                state.transform = state.transform.pre_translate(*x as f32, *y as f32);
+            }
+            CanvasDrawOp::Scale { x, y } => {
+                state.transform = state.transform.pre_scale(*x as f32, *y as f32);
+            }
+            CanvasDrawOp::Rotate { angle } => {
+                let deg = (*angle as f32).to_degrees();
+                state.transform = state.transform.pre_concat(Transform::from_rotate(deg));
+            }
+            CanvasDrawOp::FillText {
+                text,
+                x,
+                y,
+                font,
+                align,
+            } => {
+                if !text.is_empty() {
+                    let (font_size, weight, italic, font_family) = parse_canvas_font(font);
+                    let mut col = state.fill_color;
+                    col[3] = (col[3] * f64::from(state.global_alpha)).clamp(0.0, 1.0);
+                    let text_align = match align.trim().to_ascii_lowercase().as_str() {
+                        "center" => TextAlign::Center,
+                        "right" | "end" => TextAlign::Right,
+                        _ => TextAlign::Left,
+                    };
+                    let data = TextClipData {
+                        spans: vec![TextSpan {
+                            text: text.clone(),
+                            style: TextSpanStyle::default(),
+                        }],
+                        font_family,
+                        font_size,
+                        weight,
+                        italic,
+                        color: col,
+                        tracking: 0.0,
+                        leading: 1.2,
+                        align: text_align,
+                        box_width: Some(1.0),
+                        box_height: Some(1.0),
+                        auto_fit: false,
+                        stroke: None,
+                        shadow: None,
+                        background: None,
+                        gradient_fill: None,
+                        text_on_path: None,
+                        animator: None,
+                    };
+                    let (mw, mh) = measure_text_clip(&data, None, fonts);
+                    let tw = mw.ceil().max(8.0) as u32;
+                    let th = mh.ceil().max((font_size * 1.4).ceil() as f32) as u32;
+                    if let Ok(buf) = render_text_clip(&data, tw, th, 0, fonts) {
+                        if let Some(mut tpm) = Pixmap::new(buf.width, buf.height) {
+                            let dst_bytes = tpm.data_mut();
+                            for (dst, px) in dst_bytes
+                                .as_chunks_mut::<4>()
+                                .0
+                                .iter_mut()
+                                .zip(buf.rgba.as_chunks::<4>().0.iter())
+                            {
+                                let a = f32::from(px[3]) / 255.0;
+                                dst[0] = (f32::from(px[0]) * a).round() as u8;
+                                dst[1] = (f32::from(px[1]) * a).round() as u8;
+                                dst[2] = (f32::from(px[2]) * a).round() as u8;
+                                dst[3] = px[3];
+                            }
+                            let dx = match text_align {
+                                TextAlign::Center => *x as f32 - tw as f32 * 0.5,
+                                TextAlign::Right => *x as f32 - tw as f32,
+                                _ => *x as f32,
+                            };
+                            // HTML Canvas fillText y is baseline; offset upward by ~0.82 * font_size.
+                            let dy = *y as f32 - (font_size as f32 * 0.82);
+                            let tf = state.transform.pre_translate(dx, dy);
+                            let pp = PixmapPaint {
+                                opacity: 1.0,
+                                blend_mode: SkiaBlendMode::SourceOver,
+                                quality: tiny_skia::FilterQuality::Bilinear,
+                            };
+                            pm.draw_pixmap(0, 0, tpm.as_ref(), &pp, tf, None);
+                        }
+                    }
+                }
             }
             CanvasDrawOp::Fill => {
-                let current = std::mem::replace(&mut pb, PathBuilder::new());
-                if let Some(path) = current.finish() {
+                if let Some(path) = build_canvas_path(&path_cmds) {
                     let mut paint = Paint::default();
-                    paint.set_color(rgba_to_skia(fill_color, global_alpha));
+                    paint.set_color(rgba_to_skia(state.fill_color, state.global_alpha));
                     paint.anti_alias = true;
-                    pm.fill_path(
-                        &path,
-                        &paint,
-                        FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
+                    pm.fill_path(&path, &paint, FillRule::Winding, state.transform, None);
                 }
             }
             CanvasDrawOp::Stroke => {
-                let current = std::mem::replace(&mut pb, PathBuilder::new());
-                if let Some(path) = current.finish() {
+                if let Some(path) = build_canvas_path(&path_cmds) {
                     let mut paint = Paint::default();
-                    paint.set_color(rgba_to_skia(stroke_color, global_alpha));
+                    paint.set_color(rgba_to_skia(state.stroke_color, state.global_alpha));
                     paint.anti_alias = true;
-                    let stroke = Stroke {
-                        width: line_width,
-                        line_cap: LineCap::Round,
-                        line_join: LineJoin::Round,
-                        ..Stroke::default()
-                    };
-                    pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                    let stroke = make_canvas_stroke(&state);
+                    pm.stroke_path(&path, &paint, &stroke, state.transform, None);
                 }
             }
         }
@@ -1205,6 +1796,368 @@ fn draw_light_leak_node(
     }
 }
 
+fn fnv1a_seed(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+fn hash_f32(seed: u64, salt: u64) -> f32 {
+    let mut z = seed.wrapping_add(salt.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    ((z >> 40) as f32) / ((1u32 << 24) as f32)
+}
+
+/// Deterministic, frame-scrubbable native particle field renderer (`<Particles />`).
+fn draw_particles_node(
+    target: &mut Pixmap,
+    rect: LayoutRect,
+    spec: &ParticleFieldNodeProps,
+    opacity: f32,
+    clip_mask: Option<&Mask>,
+) {
+    if rect.width <= 0.0 || rect.height <= 0.0 || opacity <= 1e-4 || spec.count == 0 {
+        return;
+    }
+    let count = spec.count.min(400);
+    let seed_hash = fnv1a_seed(spec.seed.as_bytes());
+    let mut palette: Vec<[f64; 4]> = spec
+        .colors
+        .iter()
+        .filter_map(|c| parse_css_color(c))
+        .collect();
+    if palette.is_empty() {
+        palette.push([0.40, 0.85, 1.0, 1.0]);
+        palette.push([0.75, 0.55, 1.0, 1.0]);
+        palette.push([1.0, 1.0, 1.0, 1.0]);
+    }
+
+    let t = (spec.frame / spec.fps.max(1.0) * spec.speed) as f32;
+    let min_sz = spec.min_size.max(0.5) as f32;
+    let max_sz = spec.max_size.max(spec.min_size).max(0.5) as f32;
+    let glow = spec.glow.clamp(0.0, 2.0) as f32;
+    let tau = std::f32::consts::TAU;
+    let mode = spec.mode.trim().to_ascii_lowercase();
+
+    for i in 0..count {
+        let base = u64::from(i) * 6;
+        let u0 = hash_f32(seed_hash, base);
+        let u1 = hash_f32(seed_hash, base + 1);
+        let u2 = hash_f32(seed_hash, base + 2);
+        let u3 = hash_f32(seed_hash, base + 3);
+        let u4 = hash_f32(seed_hash, base + 4);
+        let u5 = hash_f32(seed_hash, base + 5);
+
+        let mut rad = min_sz + (max_sz - min_sz) * u5;
+        let (nx, ny, alpha, blend) = match mode.as_str() {
+            "embers" => {
+                let speed_y = 0.10 + u2 * 0.24;
+                let y = (u1 - t * speed_y).rem_euclid(1.0);
+                let sway = 0.035 * (t * (1.4 + u3 * 2.2) + u4 * tau).sin();
+                let x = (u0 + sway).rem_euclid(1.0);
+                let life_fade = (y * 3.5).min(1.0) * ((1.0 - y) * 3.0).min(1.0);
+                let flicker = 0.65 + 0.35 * (t * (4.0 + u3 * 5.0) + u4 * tau).sin();
+                (x, y, (life_fade * flicker).clamp(0.0, 1.0), SkiaBlendMode::Screen)
+            }
+            "snow" => {
+                let speed_y = 0.05 + u2 * 0.14;
+                let y = (u1 + t * speed_y).rem_euclid(1.0);
+                let sway = 0.03 * (t * (0.9 + u3 * 1.4) + u4 * tau).sin();
+                let x = (u0 + sway).rem_euclid(1.0);
+                let a = 0.45 + 0.45 * u5;
+                (x, y, a, SkiaBlendMode::SourceOver)
+            }
+            "bokeh" => {
+                rad *= 2.4;
+                let vx = (u2 - 0.5) * 0.06;
+                let vy = (u3 - 0.5) * 0.05;
+                let x = (u0 + t * vx).rem_euclid(1.0);
+                let y = (u1 + t * vy).rem_euclid(1.0);
+                let pulse = 0.20 + 0.24 * (0.5 + 0.5 * (t * (0.7 + u4) + u5 * tau).sin());
+                (x, y, pulse, SkiaBlendMode::Screen)
+            }
+            "burst" => {
+                let angle = u0 * tau;
+                let spd = 0.14 + u1 * 0.62;
+                let elapsed = t.max(0.0);
+                let dist = (1.0 - (-elapsed * 2.1).exp()) * spd;
+                let x = 0.5 + angle.cos() * dist;
+                let y = 0.5 + angle.sin() * dist + 0.08 * elapsed * elapsed;
+                let fade = (1.0 - elapsed * 0.42).clamp(0.0, 1.0);
+                (x, y, fade * (0.55 + 0.45 * u4), SkiaBlendMode::Screen)
+            }
+            _ => {
+                let vx = (u2 - 0.5) * 0.08;
+                let vy = (u3 - 0.5) * 0.08;
+                let x = (u0 + t * vx).rem_euclid(1.0);
+                let y = (u1 + t * vy).rem_euclid(1.0);
+                let twinkle = 0.45 + 0.55 * (0.5 + 0.5 * (t * (1.2 + u4 * 2.4) + u5 * tau).sin());
+                (x, y, twinkle, SkiaBlendMode::Screen)
+            }
+        };
+
+        let eff_alpha = (alpha * opacity).clamp(0.0, 1.0);
+        if eff_alpha <= 1e-3 || !(-0.15..=1.15).contains(&nx) || !(-0.15..=1.15).contains(&ny) {
+            continue;
+        }
+
+        let cx = rect.x + nx * rect.width;
+        let cy = rect.y + ny * rect.height;
+        let col = palette[(i as usize) % palette.len()];
+
+        if glow > 0.02 {
+            let halo_rad = (rad * (1.8 + glow * 2.2)).max(1.5);
+            if let Some(halo_rect) =
+                Rect::from_xywh(cx - halo_rad, cy - halo_rad, halo_rad * 2.0, halo_rad * 2.0)
+            {
+                if let Some(halo_path) = PathBuilder::from_oval(halo_rect) {
+                    let halo_a = (f64::from(eff_alpha) * f64::from(glow) * 0.52).clamp(0.0, 1.0);
+                    let stops = vec![
+                        GradientStop::new(0.0, rgba_to_skia([col[0], col[1], col[2], halo_a], 1.0)),
+                        GradientStop::new(
+                            0.45,
+                            rgba_to_skia([col[0], col[1], col[2], halo_a * 0.35], 1.0),
+                        ),
+                        GradientStop::new(1.0, Color::TRANSPARENT),
+                    ];
+                    if let Some(shader) = RadialGradient::new(
+                        Point::from_xy(cx, cy),
+                        Point::from_xy(cx, cy),
+                        halo_rad,
+                        stops,
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    ) {
+                        let paint = Paint {
+                            shader,
+                            blend_mode: SkiaBlendMode::Screen,
+                            anti_alias: true,
+                            ..Paint::default()
+                        };
+                        target.fill_path(
+                            &halo_path,
+                            &paint,
+                            FillRule::Winding,
+                            Transform::identity(),
+                            clip_mask,
+                        );
+                    }
+                }
+            }
+        }
+
+        if let Some(core_rect) = Rect::from_xywh(cx - rad, cy - rad, rad * 2.0, rad * 2.0) {
+            if let Some(core_path) = PathBuilder::from_oval(core_rect) {
+                let mut paint = Paint {
+                    blend_mode: blend,
+                    anti_alias: true,
+                    ..Paint::default()
+                };
+                paint.set_color(rgba_to_skia(col, eff_alpha));
+                target.fill_path(
+                    &core_path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    clip_mask,
+                );
+            }
+        }
+    }
+}
+
+/// Native cinematic post-processing pass (`<PostProcess />`):
+/// luminance-thresholded bloom, radial RGB chromatic aberration, exposure/contrast/saturation/temperature
+/// color grade, optical vignette, scanlines, and deterministic frame-seeded film grain.
+fn apply_post_process_node(target: &mut Pixmap, pp: &PostProcessNodeProps, opacity: f32) {
+    let strength = opacity.clamp(0.0, 1.0);
+    if strength <= 1e-4 {
+        return;
+    }
+    let w = target.width() as usize;
+    let h = target.height() as usize;
+    if w == 0 || h == 0 {
+        return;
+    }
+
+    // 1. Bright-pass luminance-thresholded bloom with 2-iteration separable blur.
+    let bloom_str = (pp.bloom_strength as f32 * strength).clamp(0.0, 3.0);
+    if bloom_str > 1e-3 {
+        if let Some(mut bright) = Pixmap::new(target.width(), target.height()) {
+            let thresh = (pp.bloom_threshold as f32).clamp(0.05, 0.98);
+            let inv_range = 1.0 / (1.0 - thresh).max(0.05);
+            let src = target.data();
+            let bdst = bright.data_mut();
+            for i in (0..src.len()).step_by(4) {
+                let a = src[i + 3];
+                if a == 0 {
+                    continue;
+                }
+                let af = f32::from(a) / 255.0;
+                let r = (f32::from(src[i]) / 255.0) / af;
+                let g = (f32::from(src[i + 1]) / 255.0) / af;
+                let b = (f32::from(src[i + 2]) / 255.0) / af;
+                let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                let excess = ((lum - thresh) * inv_range).clamp(0.0, 1.0);
+                if excess > 1e-4 {
+                    let scale = excess * af * 255.0;
+                    bdst[i] = (r * scale).round().clamp(0.0, 255.0) as u8;
+                    bdst[i + 1] = (g * scale).round().clamp(0.0, 255.0) as u8;
+                    bdst[i + 2] = (b * scale).round().clamp(0.0, 255.0) as u8;
+                    bdst[i + 3] = a;
+                }
+            }
+            let rad = (pp.bloom_radius as f32 * 0.6).round().clamp(1.0, 18.0) as usize;
+            box_blur_pixmap(&mut bright, rad);
+            box_blur_pixmap(&mut bright, (rad / 2).max(1));
+
+            let bsrc = bright.data();
+            let dst = target.data_mut();
+            for i in (0..dst.len()).step_by(4) {
+                let br = f32::from(bsrc[i]) * bloom_str;
+                let bg = f32::from(bsrc[i + 1]) * bloom_str;
+                let bb = f32::from(bsrc[i + 2]) * bloom_str;
+                if br <= 0.1 && bg <= 0.1 && bb <= 0.1 {
+                    continue;
+                }
+                let ba = f32::from(bsrc[i + 3]) * bloom_str;
+                let na = (f32::from(dst[i + 3]) + ba * 0.5).clamp(0.0, 255.0);
+                let nr = (f32::from(dst[i]) + br).clamp(0.0, na);
+                let ng = (f32::from(dst[i + 1]) + bg).clamp(0.0, na);
+                let nb = (f32::from(dst[i + 2]) + bb).clamp(0.0, na);
+                dst[i] = nr.round() as u8;
+                dst[i + 1] = ng.round() as u8;
+                dst[i + 2] = nb.round() as u8;
+                dst[i + 3] = na.round() as u8;
+            }
+        }
+    }
+
+    // 2. Radial RGB chromatic aberration.
+    let ca_shift = (pp.chromatic_aberration as f32 * strength).clamp(-24.0, 24.0);
+    if ca_shift.abs() > 0.05 {
+        let src = target.data().to_vec();
+        let dst = target.data_mut();
+        let wf = w as f32;
+        let hf = h as f32;
+        let max_x = (w - 1) as isize;
+        let max_y = (h - 1) as isize;
+        for y in 0..h {
+            let ny = (y as f32 / hf - 0.5) * 2.0;
+            for x in 0..w {
+                let nx = (x as f32 / wf - 0.5) * 2.0;
+                let rx = (x as f32 + nx * ca_shift).round() as isize;
+                let ry = (y as f32 + ny * ca_shift).round() as isize;
+                let bx = (x as f32 - nx * ca_shift).round() as isize;
+                let by = (y as f32 - ny * ca_shift).round() as isize;
+
+                let r_idx = (ry.clamp(0, max_y) as usize * w + rx.clamp(0, max_x) as usize) * 4;
+                let g_idx = (y * w + x) * 4;
+                let b_idx = (by.clamp(0, max_y) as usize * w + bx.clamp(0, max_x) as usize) * 4;
+
+                let a = src[g_idx + 3];
+                dst[g_idx] = src[r_idx].min(a);
+                dst[g_idx + 1] = src[g_idx + 1].min(a);
+                dst[g_idx + 2] = src[b_idx + 2].min(a);
+                dst[g_idx + 3] = a;
+            }
+        }
+    }
+
+    // 3. Combined grade + vignette + scanlines + film grain pass.
+    let has_grade = pp.exposure.abs() > 1e-3
+        || (pp.contrast - 1.0).abs() > 1e-3
+        || (pp.saturation - 1.0).abs() > 1e-3
+        || pp.temperature.abs() > 1e-3
+        || pp.vignette > 1e-3
+        || pp.scanlines > 1e-3
+        || pp.grain > 1e-3;
+    if !has_grade {
+        return;
+    }
+
+    let exp_mul = 2.0_f32.powf((pp.exposure as f32 * strength).clamp(-4.0, 4.0));
+    let contrast = 1.0 + (pp.contrast as f32 - 1.0) * strength;
+    let sat = 1.0 + (pp.saturation as f32 - 1.0) * strength;
+    let temp = (pp.temperature as f32 * strength).clamp(-1.0, 1.0);
+    let vig = (pp.vignette as f32 * strength).clamp(0.0, 1.0);
+    let scan = (pp.scanlines as f32 * strength).clamp(0.0, 1.0);
+    let grain = (pp.grain as f32 * strength).clamp(0.0, 0.5);
+    let grain_seed = pp.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xa5a5_5a5a_f0f0_0f0f;
+    let wf = w as f32;
+    let hf = h as f32;
+
+    let dst = target.data_mut();
+    for y in 0..h {
+        let ny = (y as f32 / hf - 0.5) * 2.0;
+        let scan_mul = if scan > 1e-4 && (y & 1) == 1 {
+            1.0 - scan * 0.32
+        } else {
+            1.0
+        };
+        for x in 0..w {
+            let idx = (y * w + x) * 4;
+            let a = dst[idx + 3];
+            if a == 0 {
+                continue;
+            }
+            let af = f32::from(a) / 255.0;
+            let mut r = (f32::from(dst[idx]) / 255.0) / af;
+            let mut g = (f32::from(dst[idx + 1]) / 255.0) / af;
+            let mut b = (f32::from(dst[idx + 2]) / 255.0) / af;
+
+            // Exposure & color temperature
+            r *= exp_mul * (1.0 + 0.14 * temp);
+            g *= exp_mul;
+            b *= exp_mul * (1.0 - 0.14 * temp);
+
+            // Contrast
+            r = (r - 0.5) * contrast + 0.5;
+            g = (g - 0.5) * contrast + 0.5;
+            b = (b - 0.5) * contrast + 0.5;
+
+            // Saturation
+            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            r = lum + (r - lum) * sat;
+            g = lum + (g - lum) * sat;
+            b = lum + (b - lum) * sat;
+
+            // Optical vignette
+            if vig > 1e-4 {
+                let nx = (x as f32 / wf - 0.5) * 2.0;
+                let r2 = nx * nx + ny * ny;
+                let v = (1.0 - vig * 0.58 * (r2 - 0.22).max(0.0)).clamp(0.12, 1.0);
+                r *= v;
+                g *= v;
+                b *= v;
+            }
+
+            // Scanlines
+            r *= scan_mul;
+            g *= scan_mul;
+            b *= scan_mul;
+
+            // Deterministic film grain
+            if grain > 1e-4 {
+                let n = (hash_f32(grain_seed, (y * w + x) as u64) * 2.0 - 1.0) * grain * 0.30;
+                r += n;
+                g += n;
+                b += n;
+            }
+
+            let scale = af * 255.0;
+            dst[idx] = (r.clamp(0.0, 1.0) * scale).round() as u8;
+            dst[idx + 1] = (g.clamp(0.0, 1.0) * scale).round() as u8;
+            dst[idx + 2] = (b.clamp(0.0, 1.0) * scale).round() as u8;
+        }
+    }
+}
+
 /// Clean-room Lottie JSON vector renderer supporting shape layers (`ty == 4`), rectangles (`rc`),
 /// ellipses (`el`), solid fills (`fl`), strokes (`st`), and animated/static `ks` transforms.
 fn draw_lottie_node(
@@ -1670,32 +2623,500 @@ fn blit_straight_rgba(
     );
 }
 
-fn draw_background(
+fn parse_single_radius(raw: &str, min_dim: f32) -> Option<f32> {
+    let t = raw.trim();
+    if let Some(pct) = t.strip_suffix('%') {
+        pct.trim()
+            .parse::<f32>()
+            .ok()
+            .map(|p| (p * 0.01 * min_dim).max(0.0))
+    } else {
+        t.trim_end_matches("px")
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .map(|v| v.max(0.0))
+    }
+}
+
+fn parse_radius_len(val: &Option<CssLength>, min_dim: f32) -> Option<f32> {
+    match val {
+        Some(CssLength::Number(n)) => Some((*n as f32).max(0.0)),
+        Some(CssLength::String(s)) => parse_single_radius(s, min_dim),
+        None => None,
+    }
+}
+
+/// Resolves CSS `borderRadius` (including `%` such as `"50%"` and 1–4 corner shorthands)
+/// plus per-corner overrides into `[top_left, top_right, bottom_right, bottom_left]`.
+fn resolve_border_radii(style: &NodeStyle, rect: LayoutRect) -> [f32; 4] {
+    let min_dim = rect.width.min(rect.height).max(0.0);
+    let mut radii = match &style.border_radius {
+        Some(CssLength::Number(n)) => [(*n as f32).max(0.0); 4],
+        Some(CssLength::String(s)) => {
+            let main = s.split('/').next().unwrap_or(s);
+            let vals: Vec<f32> = main
+                .split_whitespace()
+                .filter_map(|tok| parse_single_radius(tok, min_dim))
+                .collect();
+            match vals.as_slice() {
+                [a] => [*a, *a, *a, *a],
+                [tl_br, tr_bl] => [*tl_br, *tr_bl, *tl_br, *tr_bl],
+                [tl, tr_bl, br] => [*tl, *tr_bl, *br, *tr_bl],
+                [tl, tr, br, bl, ..] => [*tl, *tr, *br, *bl],
+                _ => [0.0; 4],
+            }
+        }
+        None => [0.0; 4],
+    };
+    if let Some(v) = parse_radius_len(&style.border_top_left_radius, min_dim) {
+        radii[0] = v;
+    }
+    if let Some(v) = parse_radius_len(&style.border_top_right_radius, min_dim) {
+        radii[1] = v;
+    }
+    if let Some(v) = parse_radius_len(&style.border_bottom_right_radius, min_dim) {
+        radii[2] = v;
+    }
+    if let Some(v) = parse_radius_len(&style.border_bottom_left_radius, min_dim) {
+        radii[3] = v;
+    }
+    radii
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BorderSide {
+    width: f32,
+    color: [f64; 4],
+    style_kind: BorderLineStyle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BorderLineStyle {
+    Solid,
+    Dashed,
+    Dotted,
+    None,
+}
+
+fn parse_border_line_style(s: &str) -> Option<BorderLineStyle> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "solid" | "double" | "groove" | "ridge" | "inset" | "outset" => {
+            Some(BorderLineStyle::Solid)
+        }
+        "dashed" => Some(BorderLineStyle::Dashed),
+        "dotted" => Some(BorderLineStyle::Dotted),
+        "none" | "hidden" => Some(BorderLineStyle::None),
+        _ => None,
+    }
+}
+
+fn parse_border_shorthand(spec: &str) -> Option<BorderSide> {
+    let trimmed = spec.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") || trimmed == "0" {
+        return Some(BorderSide {
+            width: 0.0,
+            color: [0.0; 4],
+            style_kind: BorderLineStyle::None,
+        });
+    }
+    let mut width: Option<f32> = None;
+    let mut color: Option<[f64; 4]> = None;
+    let mut style_kind: Option<BorderLineStyle> = None;
+    for tok in split_css_tokens(trimmed) {
+        if let Some(st) = parse_border_line_style(&tok) {
+            style_kind = Some(st);
+        } else if let Some(c) = parse_css_color(&tok) {
+            color = Some(c);
+        } else if let Ok(px) = tok.trim_end_matches("px").parse::<f32>() {
+            width = Some(px.max(0.0));
+        }
+    }
+    let sk = style_kind.unwrap_or(BorderLineStyle::Solid);
+    if sk == BorderLineStyle::None {
+        return Some(BorderSide {
+            width: 0.0,
+            color: [0.0; 4],
+            style_kind: BorderLineStyle::None,
+        });
+    }
+    let w = width.unwrap_or(1.0);
+    if w <= 0.0 {
+        return None;
+    }
+    Some(BorderSide {
+        width: w,
+        color: color.unwrap_or([1.0, 1.0, 1.0, 1.0]),
+        style_kind: sk,
+    })
+}
+
+fn border_stroke(width: f32, style_kind: BorderLineStyle) -> Stroke {
+    let dash = match style_kind {
+        BorderLineStyle::Dashed => StrokeDash::new(vec![(width * 3.0).max(4.0), (width * 2.0).max(3.0)], 0.0),
+        BorderLineStyle::Dotted => StrokeDash::new(vec![width.max(1.0), (width * 2.0).max(2.0)], 0.0),
+        BorderLineStyle::Solid | BorderLineStyle::None => None,
+    };
+    Stroke {
+        width,
+        dash,
+        ..Stroke::default()
+    }
+}
+
+fn draw_borders(
     target: &mut Pixmap,
     rect: LayoutRect,
-    radius: f32,
-    bg: &str,
+    radii: [f32; 4],
+    style: &NodeStyle,
     opacity: f32,
     clip_mask: Option<&Mask>,
 ) {
-    let Some(path) = build_rounded_rect_path(rect, radius) else {
+    let mut base = BorderSide {
+        width: 0.0,
+        color: [1.0, 1.0, 1.0, 1.0],
+        style_kind: BorderLineStyle::Solid,
+    };
+    if let Some(ref b) = style.border {
+        if let Some(parsed) = parse_border_shorthand(b) {
+            base = parsed;
+        }
+    }
+    if let Some(ref bs) = style.border_style {
+        if let Some(sk) = parse_border_line_style(bs) {
+            base.style_kind = sk;
+            if sk == BorderLineStyle::None {
+                base.width = 0.0;
+            }
+        }
+    }
+    if let Some(bw) = parse_px(&style.border_width) {
+        base.width = bw.max(0.0);
+    }
+    if let Some(ref bc) = style.border_color {
+        if let Some(c) = parse_css_color(bc) {
+            base.color = c;
+        }
+    }
+
+    let apply_side = |mut side: BorderSide,
+                      shorthand: &Option<String>,
+                      w: &Option<CssLength>,
+                      c: &Option<String>|
+     -> BorderSide {
+        if let Some(ref s) = shorthand {
+            if let Some(parsed) = parse_border_shorthand(s) {
+                side = parsed;
+            }
+        }
+        if let Some(bw) = parse_px(w) {
+            side.width = bw.max(0.0);
+        }
+        if let Some(ref bc) = c {
+            if let Some(col) = parse_css_color(bc) {
+                side.color = col;
+            }
+        }
+        side
+    };
+
+    let top = apply_side(
+        base,
+        &style.border_top,
+        &style.border_top_width,
+        &style.border_top_color,
+    );
+    let right = apply_side(
+        base,
+        &style.border_right,
+        &style.border_right_width,
+        &style.border_right_color,
+    );
+    let bottom = apply_side(
+        base,
+        &style.border_bottom,
+        &style.border_bottom_width,
+        &style.border_bottom_color,
+    );
+    let left = apply_side(
+        base,
+        &style.border_left,
+        &style.border_left_width,
+        &style.border_left_color,
+    );
+
+    if top.width <= 0.0 && right.width <= 0.0 && bottom.width <= 0.0 && left.width <= 0.0 {
+        return;
+    }
+
+    let uniform = top == right && top == bottom && top == left;
+    if uniform && top.width > 0.0 && top.style_kind != BorderLineStyle::None {
+        let half = top.width * 0.5;
+        let inset_rect = LayoutRect {
+            x: rect.x + half,
+            y: rect.y + half,
+            width: (rect.width - top.width).max(0.5),
+            height: (rect.height - top.width).max(0.5),
+        };
+        let inset_radii = [
+            (radii[0] - half).max(0.0),
+            (radii[1] - half).max(0.0),
+            (radii[2] - half).max(0.0),
+            (radii[3] - half).max(0.0),
+        ];
+        if let Some(path) = build_rounded_rect_path_corners(inset_rect, inset_radii) {
+            let mut paint = Paint::default();
+            paint.set_color(rgba_to_skia(top.color, opacity));
+            paint.anti_alias = true;
+            let stroke = border_stroke(top.width, top.style_kind);
+            target.stroke_path(&path, &paint, &stroke, Transform::identity(), clip_mask);
+        }
+        return;
+    }
+
+    let x0 = rect.x;
+    let y0 = rect.y;
+    let x1 = rect.x + rect.width;
+    let y1 = rect.y + rect.height;
+
+    let draw_edge = |target: &mut Pixmap, side: BorderSide, ax: f32, ay: f32, bx: f32, by: f32| {
+        if side.width <= 0.0 || side.style_kind == BorderLineStyle::None {
+            return;
+        }
+        let mut pb = PathBuilder::new();
+        pb.move_to(ax, ay);
+        pb.line_to(bx, by);
+        if let Some(path) = pb.finish() {
+            let mut paint = Paint::default();
+            paint.set_color(rgba_to_skia(side.color, opacity));
+            paint.anti_alias = true;
+            let stroke = border_stroke(side.width, side.style_kind);
+            target.stroke_path(&path, &paint, &stroke, Transform::identity(), clip_mask);
+        }
+    };
+
+    if top.width > 0.0 {
+        let hy = y0 + top.width * 0.5;
+        draw_edge(target, top, x0, hy, x1, hy);
+    }
+    if right.width > 0.0 {
+        let hx = x1 - right.width * 0.5;
+        draw_edge(target, right, hx, y0, hx, y1);
+    }
+    if bottom.width > 0.0 {
+        let hy = y1 - bottom.width * 0.5;
+        draw_edge(target, bottom, x0, hy, x1, hy);
+    }
+    if left.width > 0.0 {
+        let hx = x0 + left.width * 0.5;
+        draw_edge(target, left, hx, y0, hx, y1);
+    }
+}
+
+fn draw_backdrop_filter(
+    target: &mut Pixmap,
+    rect: LayoutRect,
+    radii: [f32; 4],
+    bf: &str,
+    opacity: f32,
+    clip_mask: Option<&Mask>,
+) {
+    let mut blur_px = 0.0f32;
+    for (name, arg) in parse_css_function_list(bf) {
+        if name == "blur" {
+            blur_px = arg
+                .trim_end_matches("px")
+                .trim()
+                .parse::<f32>()
+                .unwrap_or(0.0);
+        }
+    }
+    if blur_px <= 0.5 {
+        return;
+    }
+    let blur_r = (blur_px * 0.5).round().clamp(1.0, 20.0) as usize;
+    let pad = blur_r as i32;
+    let tw = target.width() as i32;
+    let th = target.height() as i32;
+    let x0 = (rect.x.floor() as i32 - pad).clamp(0, tw);
+    let y0 = (rect.y.floor() as i32 - pad).clamp(0, th);
+    let x1 = ((rect.x + rect.width).ceil() as i32 + pad).clamp(0, tw);
+    let y1 = ((rect.y + rect.height).ceil() as i32 + pad).clamp(0, th);
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let sw = (x1 - x0) as u32;
+    let sh = (y1 - y0) as u32;
+    let Some(mut sub) = Pixmap::new(sw, sh) else {
         return;
     };
-    let trimmed = bg.trim();
-    if let Some(inner) = strip_css_fn(trimmed, "linear-gradient") {
+    let src = target.data();
+    let dst = sub.data_mut();
+    let stride = target.width() as usize * 4;
+    let row_bytes = sw as usize * 4;
+    for row in 0..sh as usize {
+        let sy = (y0 as usize + row) * stride + x0 as usize * 4;
+        let dy = row * row_bytes;
+        dst[dy..dy + row_bytes].copy_from_slice(&src[sy..sy + row_bytes]);
+    }
+    box_blur_pixmap(&mut sub, blur_r);
+    if let Some(mask) = build_clip_mask_corners(target.width(), target.height(), rect, radii, clip_mask) {
+        let pp = PixmapPaint {
+            opacity,
+            blend_mode: SkiaBlendMode::SourceOver,
+            quality: tiny_skia::FilterQuality::Nearest,
+        };
+        target.draw_pixmap(x0, y0, sub.as_ref(), &pp, Transform::identity(), Some(&mask));
+    }
+}
+
+fn parse_background_tile_size(spec: Option<&str>) -> Option<(u32, u32)> {
+    let s = spec?.trim();
+    if s.is_empty()
+        || s.eq_ignore_ascii_case("cover")
+        || s.eq_ignore_ascii_case("contain")
+        || s.eq_ignore_ascii_case("auto")
+    {
+        return None;
+    }
+    let vals: Vec<f32> = s
+        .split_whitespace()
+        .filter_map(|t| t.trim().trim_end_matches("px").parse::<f32>().ok())
+        .filter(|&v| v >= 2.0)
+        .collect();
+    match vals.as_slice() {
+        [a] => Some((a.round().clamp(2.0, 512.0) as u32, a.round().clamp(2.0, 512.0) as u32)),
+        [w, h, ..] => Some((w.round().clamp(2.0, 512.0) as u32, h.round().clamp(2.0, 512.0) as u32)),
+        _ => None,
+    }
+}
+
+fn draw_background_spec(
+    target: &mut Pixmap,
+    rect: LayoutRect,
+    radii: [f32; 4],
+    style: &NodeStyle,
+    opacity: f32,
+    clip_mask: Option<&Mask>,
+) {
+    let Some(path) = build_rounded_rect_path_corners(rect, radii) else {
+        return;
+    };
+    if let Some(ref bg_col) = style.background_color {
+        if let Some(rgba) = parse_css_color(bg_col.trim()) {
+            let mut paint = Paint::default();
+            paint.set_color(rgba_to_skia(rgba, opacity));
+            paint.anti_alias = true;
+            target.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), clip_mask);
+        }
+    }
+
+    let tile_size = parse_background_tile_size(style.background_size.as_deref());
+    let draw_layer_list = |target: &mut Pixmap, raw: &str| {
+        let layers = split_top_level_commas(raw);
+        if layers.is_empty() {
+            return;
+        }
+        // Tiled CSS pattern (e.g. grid lines or dot matrix via backgroundImage + backgroundSize).
+        if let Some((tw, th)) = tile_size {
+            let has_gradient = layers.iter().any(|l| {
+                let low = l.trim().to_ascii_lowercase();
+                low.starts_with("linear-gradient(")
+                    || low.starts_with("repeating-linear-gradient(")
+                    || low.starts_with("radial-gradient(")
+            });
+            if has_gradient {
+                if let Some(mut tile) = Pixmap::new(tw, th) {
+                    let tile_rect = LayoutRect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: tw as f32,
+                        height: th as f32,
+                    };
+                    if let Some(tile_path) = build_rounded_rect_path_corners(tile_rect, [0.0; 4]) {
+                        for layer in layers.iter().rev() {
+                            fill_single_bg_layer(&mut tile, &tile_path, tile_rect, layer, opacity, None);
+                        }
+                        if let Some(mask) = build_clip_mask_corners(
+                            target.width(),
+                            target.height(),
+                            rect,
+                            radii,
+                            clip_mask,
+                        ) {
+                            let pp = PixmapPaint {
+                                opacity: 1.0,
+                                blend_mode: SkiaBlendMode::SourceOver,
+                                quality: tiny_skia::FilterQuality::Nearest,
+                            };
+                            let start_x = rect.x.floor() as i32;
+                            let start_y = rect.y.floor() as i32;
+                            let end_x = (rect.x + rect.width).ceil() as i32;
+                            let end_y = (rect.y + rect.height).ceil() as i32;
+                            let mut y = start_y;
+                            while y < end_y {
+                                let mut x = start_x;
+                                while x < end_x {
+                                    target.draw_pixmap(
+                                        x,
+                                        y,
+                                        tile.as_ref(),
+                                        &pp,
+                                        Transform::identity(),
+                                        Some(&mask),
+                                    );
+                                    x += tw as i32;
+                                }
+                                y += th as i32;
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        // Standard CSS multi-layer backgrounds paint back-to-front.
+        for layer in layers.iter().rev() {
+            fill_single_bg_layer(target, &path, rect, layer, opacity, clip_mask);
+        }
+    };
+
+    if let Some(ref bg) = style.background {
+        let t = bg.trim();
+        if !t.is_empty() && !t.eq_ignore_ascii_case("none") {
+            draw_layer_list(target, t);
+        }
+    }
+    if let Some(ref bg_img) = style.background_image {
+        let t = bg_img.trim();
+        if !t.is_empty() && !t.eq_ignore_ascii_case("none") {
+            draw_layer_list(target, t);
+        }
+    }
+}
+
+fn fill_single_bg_layer(
+    target: &mut Pixmap,
+    path: &Path,
+    rect: LayoutRect,
+    layer: &str,
+    opacity: f32,
+    clip_mask: Option<&Mask>,
+) {
+    let trimmed = layer.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+        return;
+    }
+    if let Some(inner) = strip_css_fn(trimmed, "linear-gradient")
+        .or_else(|| strip_css_fn(trimmed, "repeating-linear-gradient"))
+    {
         if let Some(shader) = parse_linear_gradient(inner, rect, opacity) {
             let paint = Paint {
                 shader,
                 anti_alias: true,
                 ..Paint::default()
             };
-            target.fill_path(
-                &path,
-                &paint,
-                FillRule::Winding,
-                Transform::identity(),
-                clip_mask,
-            );
+            target.fill_path(path, &paint, FillRule::Winding, Transform::identity(), clip_mask);
             return;
         }
     }
@@ -1706,78 +3127,203 @@ fn draw_background(
                 anti_alias: true,
                 ..Paint::default()
             };
-            target.fill_path(
-                &path,
-                &paint,
-                FillRule::Winding,
-                Transform::identity(),
-                clip_mask,
-            );
+            target.fill_path(path, &paint, FillRule::Winding, Transform::identity(), clip_mask);
             return;
         }
+    }
+    if let Some(inner) = strip_css_fn(trimmed, "conic-gradient") {
+        draw_conic_gradient_layer(target, path, rect, inner, opacity, clip_mask);
+        return;
     }
     if let Some(rgba) = parse_css_color(trimmed) {
         let mut paint = Paint::default();
         paint.set_color(rgba_to_skia(rgba, opacity));
         paint.anti_alias = true;
-        target.fill_path(
-            &path,
-            &paint,
-            FillRule::Winding,
-            Transform::identity(),
-            clip_mask,
-        );
+        target.fill_path(path, &paint, FillRule::Winding, Transform::identity(), clip_mask);
     }
 }
 
-fn draw_box_shadow(
+fn draw_conic_gradient_layer(
+    target: &mut Pixmap,
+    path: &Path,
+    rect: LayoutRect,
+    inner: &str,
+    opacity: f32,
+    clip_mask: Option<&Mask>,
+) {
+    let args = split_top_level_commas(inner);
+    if args.len() < 2 {
+        return;
+    }
+    let mut from_deg = 0.0f32;
+    let mut cx = rect.width * 0.5;
+    let mut cy = rect.height * 0.5;
+    let mut start_idx = 0usize;
+    let first_tok = args[0].split_whitespace().next().unwrap_or("");
+    if parse_css_color(first_tok).is_none() {
+        start_idx = 1;
+        let low = args[0].to_ascii_lowercase();
+        if let Some(from_pos) = low.find("from ") {
+            let rest = &low[from_pos + 5..];
+            if let Some(tok) = rest.split_whitespace().next() {
+                from_deg = parse_angle_deg(tok);
+            }
+        }
+        if let Some(at_pos) = low.find(" at ") {
+            let parts: Vec<&str> = low[at_pos + 4..].split_whitespace().collect();
+            if let Some(px) = parts.first() {
+                cx = parse_position_axis(px, rect.width, 0.5);
+            }
+            if let Some(py) = parts.get(1) {
+                cy = parse_position_axis(py, rect.height, 0.5);
+            }
+        }
+    }
+    let stops = parse_gradient_stops(&args[start_idx..], opacity);
+    if stops.len() < 2 {
+        return;
+    }
+
+    let w = rect.width.ceil().max(1.0) as u32;
+    let h = rect.height.ceil().max(1.0) as u32;
+    let Some(mut pm) = Pixmap::new(w, h) else {
+        return;
+    };
+    let from_rad = from_deg.to_radians();
+    let data = pm.data_mut();
+    for y in 0..h {
+        let dy = y as f32 + 0.5 - cy;
+        for x in 0..w {
+            let dx = x as f32 + 0.5 - cx;
+            // CSS conic-gradient: 0deg is straight up (12 o'clock), increasing clockwise.
+            let mut ang = dx.atan2(-dy) - from_rad;
+            ang = ang.rem_euclid(std::f32::consts::TAU);
+            let t = ang / std::f32::consts::TAU;
+            let col = sample_skia_stops(&stops, t);
+            let a = col.alpha();
+            let idx = ((y * w + x) * 4) as usize;
+            data[idx] = (col.red() * a * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx + 1] = (col.green() * a * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx + 2] = (col.blue() * a * 255.0).round().clamp(0.0, 255.0) as u8;
+            data[idx + 3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+
+    let Some(mut shape_mask) = Mask::new(target.width(), target.height()) else {
+        return;
+    };
+    shape_mask.fill_path(path, FillRule::Winding, true, Transform::identity());
+    if let Some(parent) = clip_mask {
+        for (dst, src) in shape_mask.data_mut().iter_mut().zip(parent.data().iter()) {
+            *dst = ((u16::from(*dst) * u16::from(*src) + 127) / 255) as u8;
+        }
+    }
+    let pp = PixmapPaint {
+        opacity: 1.0,
+        blend_mode: SkiaBlendMode::SourceOver,
+        quality: tiny_skia::FilterQuality::Bilinear,
+    };
+    target.draw_pixmap(
+        rect.x.round() as i32,
+        rect.y.round() as i32,
+        pm.as_ref(),
+        &pp,
+        Transform::identity(),
+        Some(&shape_mask),
+    );
+}
+
+fn sample_skia_stops(stops: &[GradientStop], t: f32) -> Color {
+    if stops.is_empty() {
+        return Color::TRANSPARENT;
+    }
+    let u = t.clamp(0.0, 1.0);
+    if u <= stops[0].position() {
+        return stops[0].color();
+    }
+    for pair in stops.windows(2) {
+        let p0 = pair[0].position();
+        let p1 = pair[1].position();
+        if u <= p1 {
+            let span = (p1 - p0).max(1e-5);
+            let f = ((u - p0) / span).clamp(0.0, 1.0);
+            let c0 = pair[0].color();
+            let c1 = pair[1].color();
+            return Color::from_rgba(
+                c0.red() + (c1.red() - c0.red()) * f,
+                c0.green() + (c1.green() - c0.green()) * f,
+                c0.blue() + (c1.blue() - c0.blue()) * f,
+                c0.alpha() + (c1.alpha() - c0.alpha()) * f,
+            )
+            .unwrap_or(c0);
+        }
+    }
+    stops[stops.len() - 1].color()
+}
+
+fn draw_box_shadows(
     target: &mut Pixmap,
     rect: LayoutRect,
-    radius: f32,
+    radii: [f32; 4],
     shadow_str: &str,
     opacity: f32,
     clip_mask: Option<&Mask>,
 ) {
-    let tokens = split_css_tokens(shadow_str);
-    let mut lengths: Vec<f32> = Vec::new();
-    let mut color = [0.0f64, 0.0, 0.0, 0.45];
-    for tok in tokens {
-        if let Some(c) = parse_css_color(&tok) {
-            color = c;
-        } else if let Ok(v) = tok.trim_end_matches("px").parse::<f32>() {
-            lengths.push(v);
+    let layers = split_top_level_commas(shadow_str);
+    for layer_str in layers.iter().rev() {
+        let tokens = split_css_tokens(layer_str);
+        if tokens.iter().any(|t| t.eq_ignore_ascii_case("inset")) {
+            continue;
         }
-    }
-    let ox = lengths.first().copied().unwrap_or(0.0);
-    let oy = lengths.get(1).copied().unwrap_or(8.0);
-    let blur = lengths.get(2).copied().unwrap_or(16.0).max(0.0);
-    let spread = lengths.get(3).copied().unwrap_or(0.0);
+        let mut lengths: Vec<f32> = Vec::new();
+        let mut color = [0.0f64, 0.0, 0.0, 0.45];
+        for tok in tokens {
+            if let Some(c) = parse_css_color(&tok) {
+                color = c;
+            } else if let Ok(v) = tok.trim_end_matches("px").parse::<f32>() {
+                lengths.push(v);
+            }
+        }
+        if lengths.len() < 2 {
+            continue;
+        }
+        let ox = lengths[0];
+        let oy = lengths[1];
+        let blur = lengths.get(2).copied().unwrap_or(0.0).max(0.0);
+        let spread = lengths.get(3).copied().unwrap_or(0.0);
 
-    let shadow_rect = LayoutRect {
-        x: rect.x + ox - spread,
-        y: rect.y + oy - spread,
-        width: (rect.width + spread * 2.0).max(1.0),
-        height: (rect.height + spread * 2.0).max(1.0),
-    };
-    let Some(mut layer) = Pixmap::new(target.width(), target.height()) else {
-        return;
-    };
-    if let Some(path) = build_rounded_rect_path(shadow_rect, (radius + spread).max(0.0)) {
-        let mut paint = Paint::default();
-        paint.set_color(rgba_to_skia(color, opacity));
-        paint.anti_alias = true;
-        layer.fill_path(
-            &path,
-            &paint,
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-        if blur > 0.5 {
-            box_blur_pixmap(&mut layer, (blur * 0.5).round().clamp(1.0, 24.0) as usize);
+        let shadow_rect = LayoutRect {
+            x: rect.x + ox - spread,
+            y: rect.y + oy - spread,
+            width: (rect.width + spread * 2.0).max(1.0),
+            height: (rect.height + spread * 2.0).max(1.0),
+        };
+        let shadow_radii = [
+            (radii[0] + spread).max(0.0),
+            (radii[1] + spread).max(0.0),
+            (radii[2] + spread).max(0.0),
+            (radii[3] + spread).max(0.0),
+        ];
+        let Some(mut layer) = Pixmap::new(target.width(), target.height()) else {
+            return;
+        };
+        if let Some(path) = build_rounded_rect_path_corners(shadow_rect, shadow_radii) {
+            let mut paint = Paint::default();
+            paint.set_color(rgba_to_skia(color, opacity));
+            paint.anti_alias = true;
+            layer.fill_path(
+                &path,
+                &paint,
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
+            if blur > 0.5 {
+                box_blur_pixmap(&mut layer, (blur * 0.5).round().clamp(1.0, 24.0) as usize);
+            }
+            let pp = PixmapPaint::default();
+            target.draw_pixmap(0, 0, layer.as_ref(), &pp, Transform::identity(), clip_mask);
         }
-        let pp = PixmapPaint::default();
-        target.draw_pixmap(0, 0, layer.as_ref(), &pp, Transform::identity(), clip_mask);
     }
 }
 
@@ -1831,6 +3377,28 @@ fn parse_linear_gradient(
     LinearGradient::new(start, end, stops, SpreadMode::Pad, Transform::identity())
 }
 
+fn parse_position_axis(tok: &str, basis: f32, default_frac: f32) -> f32 {
+    match tok.trim().to_ascii_lowercase().as_str() {
+        "left" | "top" => 0.0,
+        "center" => basis * 0.5,
+        "right" | "bottom" => basis,
+        other => {
+            if let Some(pct) = other.strip_suffix('%') {
+                pct.trim()
+                    .parse::<f32>()
+                    .map(|p| p * 0.01 * basis)
+                    .unwrap_or(basis * default_frac)
+            } else {
+                other
+                    .trim_end_matches("px")
+                    .trim()
+                    .parse::<f32>()
+                    .unwrap_or(basis * default_frac)
+            }
+        }
+    }
+}
+
 fn parse_radial_gradient(
     inner: &str,
     rect: LayoutRect,
@@ -1840,17 +3408,33 @@ fn parse_radial_gradient(
     if args.len() < 2 {
         return None;
     }
-    let start_idx = if parse_css_color(args[0].split_whitespace().next().unwrap_or("")).is_none() {
-        1
-    } else {
-        0
-    };
+    let first_tok = args[0].split_whitespace().next().unwrap_or("");
+    let has_prelude = parse_css_color(first_tok).is_none();
+    let start_idx = usize::from(has_prelude);
     let stops = parse_gradient_stops(&args[start_idx..], opacity);
     if stops.len() < 2 {
         return None;
     }
-    let center = Point::from_xy(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
-    let radius = (rect.width.hypot(rect.height) * 0.5).max(1.0);
+
+    let mut cx = rect.x + rect.width * 0.5;
+    let mut cy = rect.y + rect.height * 0.5;
+    if has_prelude {
+        let lower = args[0].to_ascii_lowercase();
+        if let Some(at_idx) = lower.find("at ") {
+            let pos_tokens: Vec<&str> = lower[at_idx + 3..].split_whitespace().collect();
+            if let Some(&tx) = pos_tokens.first() {
+                cx = rect.x + parse_position_axis(tx, rect.width, 0.5);
+            }
+            if let Some(&ty) = pos_tokens.get(1) {
+                cy = rect.y + parse_position_axis(ty, rect.height, 0.5);
+            }
+        }
+    }
+
+    let center = Point::from_xy(cx, cy);
+    let dx = (cx - rect.x).max(rect.x + rect.width - cx);
+    let dy = (cy - rect.y).max(rect.y + rect.height - cy);
+    let radius = dx.hypot(dy).max(1.0);
     RadialGradient::new(
         center,
         center,
@@ -1896,46 +3480,65 @@ fn parse_gradient_stops(raw_stops: &[String], opacity: f32) -> Vec<GradientStop>
         .collect()
 }
 
-fn build_rounded_rect_path(rect: LayoutRect, radius: f32) -> Option<Path> {
+fn push_rounded_rect_to_builder(pb: &mut PathBuilder, rect: LayoutRect, radii: [f32; 4]) {
     if rect.width <= 0.0 || rect.height <= 0.0 {
-        return None;
+        return;
     }
-    let r = radius.min(rect.width * 0.5).min(rect.height * 0.5).max(0.0);
-    let mut pb = PathBuilder::new();
-    if r <= 0.25 {
-        let sk_rect = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height)?;
-        pb.push_rect(sk_rect);
-        return pb.finish();
+    let max_r = (rect.width * 0.5).min(rect.height * 0.5);
+    let tl = radii[0].clamp(0.0, max_r);
+    let tr = radii[1].clamp(0.0, max_r);
+    let br = radii[2].clamp(0.0, max_r);
+    let bl = radii[3].clamp(0.0, max_r);
+    if tl <= 0.25 && tr <= 0.25 && br <= 0.25 && bl <= 0.25 {
+        if let Some(sk_rect) = Rect::from_xywh(rect.x, rect.y, rect.width, rect.height) {
+            pb.push_rect(sk_rect);
+        }
+        return;
     }
     let x0 = rect.x;
     let y0 = rect.y;
     let x1 = rect.x + rect.width;
     let y1 = rect.y + rect.height;
-    let k = r * 0.552_284_8;
+    let k = 0.552_284_8f32;
 
-    pb.move_to(x0 + r, y0);
-    pb.line_to(x1 - r, y0);
-    pb.cubic_to(x1 - r + k, y0, x1, y0 + r - k, x1, y0 + r);
-    pb.line_to(x1, y1 - r);
-    pb.cubic_to(x1, y1 - r + k, x1 - r + k, y1, x1 - r, y1);
-    pb.line_to(x0 + r, y1);
-    pb.cubic_to(x0 + r - k, y1, x0, y1 - r + k, x0, y1 - r);
-    pb.line_to(x0, y0 + r);
-    pb.cubic_to(x0, y0 + r - k, x0 + r - k, y0, x0 + r, y0);
+    pb.move_to(x0 + tl, y0);
+    pb.line_to(x1 - tr, y0);
+    if tr > 0.0 {
+        let kt = tr * k;
+        pb.cubic_to(x1 - tr + kt, y0, x1, y0 + tr - kt, x1, y0 + tr);
+    }
+    pb.line_to(x1, y1 - br);
+    if br > 0.0 {
+        let kb = br * k;
+        pb.cubic_to(x1, y1 - br + kb, x1 - br + kb, y1, x1 - br, y1);
+    }
+    pb.line_to(x0 + bl, y1);
+    if bl > 0.0 {
+        let kl = bl * k;
+        pb.cubic_to(x0 + bl - kl, y1, x0, y1 - bl + kl, x0, y1 - bl);
+    }
+    pb.line_to(x0, y0 + tl);
+    if tl > 0.0 {
+        let kt = tl * k;
+        pb.cubic_to(x0, y0 + tl - kt, x0 + tl - kt, y0, x0 + tl, y0);
+    }
     pb.close();
+}
+
+fn build_rounded_rect_path_corners(rect: LayoutRect, radii: [f32; 4]) -> Option<Path> {
+    if rect.width <= 0.0 || rect.height <= 0.0 {
+        return None;
+    }
+    let mut pb = PathBuilder::new();
+    push_rounded_rect_to_builder(&mut pb, rect, radii);
     pb.finish()
 }
 
-fn build_clip_mask(
-    width: u32,
-    height: u32,
-    rect: LayoutRect,
-    radius: f32,
-    parent: Option<&Mask>,
-) -> Option<Mask> {
-    let path = build_rounded_rect_path(rect, radius)?;
-    let mut mask = Mask::new(width, height)?;
-    mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+fn build_rounded_rect_path(rect: LayoutRect, radius: f32) -> Option<Path> {
+    build_rounded_rect_path_corners(rect, [radius; 4])
+}
+
+fn intersect_mask(mut mask: Mask, parent: Option<&Mask>) -> Mask {
     if let Some(p) = parent {
         let m_data = mask.data_mut();
         let p_data = p.data();
@@ -1943,22 +3546,173 @@ fn build_clip_mask(
             *dst = ((u16::from(*dst) * u16::from(src)) / 255) as u8;
         }
     }
-    Some(mask)
+    mask
 }
 
-fn parse_css_transform(spec: &str, rect: LayoutRect) -> Transform {
-    let cx = rect.x + rect.width * 0.5;
-    let cy = rect.y + rect.height * 0.5;
+fn build_clip_mask_corners(
+    width: u32,
+    height: u32,
+    rect: LayoutRect,
+    radii: [f32; 4],
+    parent: Option<&Mask>,
+) -> Option<Mask> {
+    let path = build_rounded_rect_path_corners(rect, radii)?;
+    let mut mask = Mask::new(width, height)?;
+    mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+    Some(intersect_mask(mask, parent))
+}
+
+fn build_css_clip_path_mask(
+    width: u32,
+    height: u32,
+    rect: LayoutRect,
+    spec: &str,
+    parent: Option<&Mask>,
+) -> Option<Mask> {
+    let trimmed = spec.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+        return None;
+    }
+    let path = if let Some(inner) = strip_css_fn(trimmed, "inset") {
+        let mut parts = inner.split("round");
+        let edges_str = parts.next().unwrap_or("");
+        let round_str = parts.next().map(str::trim);
+        let vals: Vec<&str> = edges_str.split_whitespace().collect();
+        let (t, r, b, l) = match vals.as_slice() {
+            [a] => (
+                parse_transform_len(a, rect.height),
+                parse_transform_len(a, rect.width),
+                parse_transform_len(a, rect.height),
+                parse_transform_len(a, rect.width),
+            ),
+            [v, h] => (
+                parse_transform_len(v, rect.height),
+                parse_transform_len(h, rect.width),
+                parse_transform_len(v, rect.height),
+                parse_transform_len(h, rect.width),
+            ),
+            [t_s, h, b_s] => (
+                parse_transform_len(t_s, rect.height),
+                parse_transform_len(h, rect.width),
+                parse_transform_len(b_s, rect.height),
+                parse_transform_len(h, rect.width),
+            ),
+            [t_s, r_s, b_s, l_s, ..] => (
+                parse_transform_len(t_s, rect.height),
+                parse_transform_len(r_s, rect.width),
+                parse_transform_len(b_s, rect.height),
+                parse_transform_len(l_s, rect.width),
+            ),
+            _ => return None,
+        };
+        let clip_rect = LayoutRect {
+            x: rect.x + l,
+            y: rect.y + t,
+            width: (rect.width - l - r).max(0.0),
+            height: (rect.height - t - b).max(0.0),
+        };
+        if clip_rect.width <= 0.0 || clip_rect.height <= 0.0 {
+            // Empty clip path masks out everything cleanly.
+            let empty_mask = Mask::new(width, height)?;
+            return Some(intersect_mask(empty_mask, parent));
+        }
+        let rad = round_str
+            .and_then(|rs| parse_single_radius(rs, clip_rect.width.min(clip_rect.height)))
+            .unwrap_or(0.0);
+        build_rounded_rect_path_corners(clip_rect, [rad; 4])?
+    } else if let Some(inner) = strip_css_fn(trimmed, "circle") {
+        let lower = inner.to_ascii_lowercase();
+        let (rad_str, at_str) = match lower.split_once("at ") {
+            Some((r, a)) => (r.trim(), Some(a.trim())),
+            None => (lower.trim(), None),
+        };
+        let diag = (rect.width.hypot(rect.height)) / std::f32::consts::SQRT_2;
+        let rad = if rad_str.is_empty() {
+            rect.width.min(rect.height) * 0.5
+        } else {
+            parse_transform_len(rad_str, diag).max(0.0)
+        };
+        let (cx, cy) = if let Some(at) = at_str {
+            let toks: Vec<&str> = at.split_whitespace().collect();
+            let x = toks
+                .first()
+                .map(|t| rect.x + parse_position_axis(t, rect.width, 0.5))
+                .unwrap_or(rect.x + rect.width * 0.5);
+            let y = toks
+                .get(1)
+                .map(|t| rect.y + parse_position_axis(t, rect.height, 0.5))
+                .unwrap_or(rect.y + rect.height * 0.5);
+            (x, y)
+        } else {
+            (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5)
+        };
+        if rad <= 0.0 {
+            let empty_mask = Mask::new(width, height)?;
+            return Some(intersect_mask(empty_mask, parent));
+        }
+        let oval = Rect::from_xywh(cx - rad, cy - rad, rad * 2.0, rad * 2.0)?;
+        PathBuilder::from_oval(oval)?
+    } else if let Some(inner) = strip_css_fn(trimmed, "polygon") {
+        let mut pb = PathBuilder::new();
+        let mut count = 0usize;
+        for pt in inner.split(',') {
+            let coords: Vec<&str> = pt.split_whitespace().collect();
+            if coords.len() >= 2 {
+                let px = rect.x + parse_transform_len(coords[0], rect.width);
+                let py = rect.y + parse_transform_len(coords[1], rect.height);
+                if count == 0 {
+                    pb.move_to(px, py);
+                } else {
+                    pb.line_to(px, py);
+                }
+                count += 1;
+            }
+        }
+        if count < 3 {
+            return None;
+        }
+        pb.close();
+        pb.finish()?
+    } else {
+        return None;
+    };
+
+    let mut mask = Mask::new(width, height)?;
+    mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+    Some(intersect_mask(mask, parent))
+}
+
+fn parse_transform_origin(origin: Option<&str>, rect: LayoutRect) -> (f32, f32) {
+    let default = (rect.x + rect.width * 0.5, rect.y + rect.height * 0.5);
+    let Some(spec) = origin.map(str::trim).filter(|s| !s.is_empty()) else {
+        return default;
+    };
+    let tokens: Vec<&str> = spec.split_whitespace().collect();
+    match tokens.as_slice() {
+        [only] => {
+            let low = only.to_ascii_lowercase();
+            match low.as_str() {
+                "top" => (rect.x + rect.width * 0.5, rect.y),
+                "bottom" => (rect.x + rect.width * 0.5, rect.y + rect.height),
+                _ => (
+                    rect.x + parse_position_axis(only, rect.width, 0.5),
+                    rect.y + rect.height * 0.5,
+                ),
+            }
+        }
+        [a, b, ..] => (
+            rect.x + parse_position_axis(a, rect.width, 0.5),
+            rect.y + parse_position_axis(b, rect.height, 0.5),
+        ),
+        _ => default,
+    }
+}
+
+fn parse_css_transform(spec: &str, origin: Option<&str>, rect: LayoutRect) -> Transform {
+    let (cx, cy) = parse_transform_origin(origin, rect);
     let mut local = Transform::identity();
 
-    let mut rest = spec.trim();
-    while let Some(open) = rest.find('(') {
-        let name = rest[..open].trim().to_ascii_lowercase();
-        let after = &rest[open + 1..];
-        let Some(close) = after.find(')') else {
-            break;
-        };
-        let args_str = &after[..close];
+    for (name, args_str) in parse_css_function_list(spec) {
         let args: Vec<&str> = args_str
             .split([',', ' '])
             .map(str::trim)
@@ -1966,7 +3720,7 @@ fn parse_css_transform(spec: &str, rect: LayoutRect) -> Transform {
             .collect();
 
         match name.as_str() {
-            "translate" => {
+            "translate" | "translate3d" => {
                 let tx = args
                     .first()
                     .map(|a| parse_transform_len(a, rect.width))
@@ -1991,7 +3745,7 @@ fn parse_css_transform(spec: &str, rect: LayoutRect) -> Transform {
                     .unwrap_or(0.0);
                 local = local.pre_translate(0.0, ty);
             }
-            "scale" => {
+            "scale" | "scale3d" => {
                 let sx = args
                     .first()
                     .and_then(|a| a.parse::<f32>().ok())
@@ -2016,11 +3770,43 @@ fn parse_css_transform(spec: &str, rect: LayoutRect) -> Transform {
                     .unwrap_or(1.0);
                 local = local.pre_scale(1.0, sy);
             }
-            "rotate" => {
+            "rotate" | "rotatez" => {
                 if let Some(a) = args.first() {
                     let deg = parse_angle_deg(a);
                     local = local.pre_concat(Transform::from_rotate(deg));
                 }
+            }
+            "rotatex" => {
+                if let Some(a) = args.first() {
+                    let rad = parse_angle_deg(a).to_radians();
+                    let sy = rad.cos().max(0.08);
+                    let shear = rad.sin() * 0.14;
+                    local = local.pre_concat(Transform::from_skew(shear, 0.0));
+                    local = local.pre_scale(1.0, sy);
+                }
+            }
+            "rotatey" => {
+                if let Some(a) = args.first() {
+                    let rad = parse_angle_deg(a).to_radians();
+                    let sx = rad.cos().max(0.08);
+                    let shear = -rad.sin() * 0.14;
+                    local = local.pre_concat(Transform::from_skew(0.0, shear));
+                    local = local.pre_scale(sx, 1.0);
+                }
+            }
+            "perspective" | "translatez" => {
+                // Perspective depth is approximated by rotateX/rotateY foreshortening above.
+            }
+            "skew" => {
+                let sx = args
+                    .first()
+                    .map(|a| parse_angle_deg(a).to_radians().tan())
+                    .unwrap_or(0.0);
+                let sy = args
+                    .get(1)
+                    .map(|a| parse_angle_deg(a).to_radians().tan())
+                    .unwrap_or(0.0);
+                local = local.pre_concat(Transform::from_skew(sx, sy));
             }
             "skewx" => {
                 if let Some(a) = args.first() {
@@ -2034,10 +3820,20 @@ fn parse_css_transform(spec: &str, rect: LayoutRect) -> Transform {
                     local = local.pre_concat(Transform::from_skew(0.0, rad.tan()));
                 }
             }
+            "matrix" if args.len() >= 6 => {
+                let nums: Vec<f32> = args
+                    .iter()
+                    .take(6)
+                    .filter_map(|a| a.parse::<f32>().ok())
+                    .collect();
+                if nums.len() == 6 {
+                    local = local.pre_concat(Transform::from_row(
+                        nums[0], nums[1], nums[2], nums[3], nums[4], nums[5],
+                    ));
+                }
+            }
             _ => {}
         }
-
-        rest = after[close + 1..].trim();
     }
 
     Transform::from_translate(-cx, -cy)
@@ -2088,15 +3884,110 @@ fn parse_blend_mode(spec: Option<&str>) -> SkiaBlendMode {
     }
 }
 
+/// Parses a space-separated CSS function list while preserving nested parentheses (e.g. `drop-shadow(0 0 12px rgba(0,255,255,0.6))`).
+fn parse_css_function_list(spec: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let bytes = spec.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let name_start = i;
+        while i < bytes.len() && bytes[i] != b'(' && !bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'(' {
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            continue;
+        }
+        let name = spec[name_start..i].trim().to_ascii_lowercase();
+        i += 1; // skip '('
+        let arg_start = i;
+        let mut depth = 1i32;
+        while i < bytes.len() && depth > 0 {
+            if bytes[i] == b'(' {
+                depth += 1;
+            } else if bytes[i] == b')' {
+                depth -= 1;
+            }
+            i += 1;
+        }
+        if depth == 0 {
+            let arg = spec[arg_start..i - 1].trim().to_string();
+            if !name.is_empty() {
+                out.push((name, arg));
+            }
+        }
+    }
+    out
+}
+
+fn apply_drop_shadow_filter(pixmap: &mut Pixmap, arg: &str) {
+    let tokens = split_css_tokens(arg);
+    let mut lengths: Vec<f32> = Vec::new();
+    let mut color = [0.0f64, 0.0, 0.0, 0.6];
+    for tok in tokens {
+        if let Some(c) = parse_css_color(&tok) {
+            color = c;
+        } else if let Ok(v) = tok.trim_end_matches("px").parse::<f32>() {
+            lengths.push(v);
+        }
+    }
+    let ox = lengths.first().copied().unwrap_or(0.0).round() as i32;
+    let oy = lengths.get(1).copied().unwrap_or(0.0).round() as i32;
+    let blur = lengths.get(2).copied().unwrap_or(0.0).max(0.0);
+    let w = pixmap.width();
+    let h = pixmap.height();
+    let Some(mut shadow) = Pixmap::new(w, h) else {
+        return;
+    };
+    let src = pixmap.data();
+    let dst = shadow.data_mut();
+    let cr = color[0].clamp(0.0, 1.0) as f32;
+    let cg = color[1].clamp(0.0, 1.0) as f32;
+    let cb = color[2].clamp(0.0, 1.0) as f32;
+    let ca = color[3].clamp(0.0, 1.0) as f32;
+    let wi = w as i32;
+    let hi = h as i32;
+    for y in 0..hi {
+        let dy = y + oy;
+        if dy < 0 || dy >= hi {
+            continue;
+        }
+        for x in 0..wi {
+            let dx = x + ox;
+            if dx < 0 || dx >= wi {
+                continue;
+            }
+            let sidx = ((y * wi + x) * 4) as usize;
+            let sa = src[sidx + 3];
+            if sa == 0 {
+                continue;
+            }
+            let a = (f32::from(sa) / 255.0) * ca;
+            let didx = ((dy * wi + dx) * 4) as usize;
+            dst[didx] = (cr * a * 255.0).round() as u8;
+            dst[didx + 1] = (cg * a * 255.0).round() as u8;
+            dst[didx + 2] = (cb * a * 255.0).round() as u8;
+            dst[didx + 3] = (a * 255.0).round() as u8;
+        }
+    }
+    if blur > 0.5 {
+        box_blur_pixmap(&mut shadow, (blur * 0.5).round().clamp(1.0, 24.0) as usize);
+    }
+    let pp = PixmapPaint::default();
+    shadow.draw_pixmap(0, 0, pixmap.as_ref(), &pp, Transform::identity(), None);
+    *pixmap = shadow;
+}
+
 fn apply_css_filters(pixmap: &mut Pixmap, filter_str: &str) {
-    let mut rest = filter_str.trim();
-    while let Some(open) = rest.find('(') {
-        let name = rest[..open].trim().to_ascii_lowercase();
-        let after = &rest[open + 1..];
-        let Some(close) = after.find(')') else {
-            break;
-        };
-        let arg = after[..close].trim();
+    for (name, arg) in parse_css_function_list(filter_str) {
         match name.as_str() {
             "blur" => {
                 let px = arg
@@ -2108,12 +3999,15 @@ fn apply_css_filters(pixmap: &mut Pixmap, filter_str: &str) {
                     box_blur_pixmap(pixmap, px.round().clamp(1.0, 24.0) as usize);
                 }
             }
+            "drop-shadow" => {
+                apply_drop_shadow_filter(pixmap, &arg);
+            }
             "brightness" => {
-                let factor = parse_filter_factor(arg, 1.0);
+                let factor = parse_filter_factor(&arg, 1.0);
                 map_pixmap_rgb(pixmap, |r, g, b| (r * factor, g * factor, b * factor));
             }
             "contrast" => {
-                let factor = parse_filter_factor(arg, 1.0);
+                let factor = parse_filter_factor(&arg, 1.0);
                 map_pixmap_rgb(pixmap, |r, g, b| {
                     (
                         (r - 0.5) * factor + 0.5,
@@ -2123,7 +4017,7 @@ fn apply_css_filters(pixmap: &mut Pixmap, filter_str: &str) {
                 });
             }
             "grayscale" => {
-                let amount = parse_filter_factor(arg, 1.0).clamp(0.0, 1.0);
+                let amount = parse_filter_factor(&arg, 1.0).clamp(0.0, 1.0);
                 map_pixmap_rgb(pixmap, |r, g, b| {
                     let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
                     (
@@ -2134,7 +4028,7 @@ fn apply_css_filters(pixmap: &mut Pixmap, filter_str: &str) {
                 });
             }
             "saturate" => {
-                let amount = parse_filter_factor(arg, 1.0).max(0.0);
+                let amount = parse_filter_factor(&arg, 1.0).max(0.0);
                 map_pixmap_rgb(pixmap, |r, g, b| {
                     let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
                     (
@@ -2146,7 +4040,6 @@ fn apply_css_filters(pixmap: &mut Pixmap, filter_str: &str) {
             }
             _ => {}
         }
-        rest = after[close + 1..].trim();
     }
 }
 

@@ -8,6 +8,7 @@ import {
 import { formatTimecode } from '../core/keyframes';
 import type { Command, ProjectState } from '../core/types';
 import { drawSceneNodes } from '../engine/compositor';
+import { BrowserSandboxStage, type SandboxStatusInfo } from './BrowserSandboxStage';
 import {
   IconCheck,
   IconComps,
@@ -49,36 +50,70 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
     [linkedClipId, project.clips]
   );
 
-  const [selectedId, setSelectedId] = useState(
-    initialTemplateId ?? linkedClip?.compConfig?.templateId ?? BUILTIN_COMPOSITIONS[0].id
-  );
+  const initialTemplate = useMemo(() => {
+    const id = initialTemplateId ?? linkedClip?.compConfig?.templateId ?? BUILTIN_COMPOSITIONS[0].id;
+    return BUILTIN_COMPOSITIONS.find((c) => c.id === id) ?? BUILTIN_COMPOSITIONS[0];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const [selectedId, setSelectedId] = useState(initialTemplate.id);
   const template = useMemo(
     () => BUILTIN_COMPOSITIONS.find((c) => c.id === selectedId) ?? BUILTIN_COMPOSITIONS[0],
     [selectedId]
   );
 
+  const runtimeMode: 'browser' | 'canvas' =
+    linkedClip?.compConfig?.runtime ?? template.runtime ?? 'canvas';
+
   const [rightTab, setRightTab] = useState<StudioRightTab>('code');
+  const [codeSubTab, setCodeSubTab] = useState<'tsx' | 'css'>('tsx');
   const [propsObj, setPropsObj] = useState<Record<string, unknown>>(() => ({
-    ...(linkedClip?.compConfig?.props ?? BUILTIN_COMPOSITIONS[0].defaultProps),
+    ...initialTemplate.defaultProps,
+    ...(linkedClip?.compConfig?.props ?? {}),
   }));
   const [propsJson, setPropsJson] = useState(() =>
     JSON.stringify(
-      linkedClip?.compConfig?.props ?? BUILTIN_COMPOSITIONS[0].defaultProps,
+      {
+        ...initialTemplate.defaultProps,
+        ...(linkedClip?.compConfig?.props ?? {}),
+      },
       null,
       2
     )
   );
   const [scriptText, setScriptText] = useState(
-    () => linkedClip?.compConfig?.customScript ?? BUILTIN_COMPOSITIONS[0].sourceCode
+    () => linkedClip?.compConfig?.customScript ?? initialTemplate.sourceCode
+  );
+  const [cssText, setCssText] = useState(
+    () => linkedClip?.compConfig?.customCss ?? initialTemplate.defaultCss ?? ''
   );
   const [batchText, setBatchText] = useState(() =>
-    JSON.stringify(BUILTIN_COMPOSITIONS[0].sampleBatchRows, null, 2)
+    JSON.stringify(initialTemplate.sampleBatchRows, null, 2)
   );
   const [activeBatchRow, setActiveBatchRow] = useState<number | null>(null);
   const [frame, setFrame] = useState(28);
   const [playing, setPlaying] = useState(false);
   const [insertedNotice, setInsertedNotice] = useState<string | null>(null);
+  const [sandboxStatus, setSandboxStatus] = useState<SandboxStatusInfo>({
+    status: 'loading',
+    error: null,
+  });
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  useEffect(() => {
+    const el = stageWrapRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      setStageSize({ w: rect.width, h: rect.height });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Synchronize studio when user clicks "Edit code" on a timeline comp clip or media bin comp
   useEffect(() => {
@@ -93,6 +128,8 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
     setPropsObj(nextProps);
     setPropsJson(JSON.stringify(nextProps, null, 2));
     setScriptText(linkedClip?.compConfig?.customScript ?? next.sourceCode);
+    setCssText(linkedClip?.compConfig?.customCss ?? next.defaultCss ?? '');
+    setCodeSubTab('tsx');
     setBatchText(JSON.stringify(next.sampleBatchRows, null, 2));
     setActiveBatchRow(null);
     setInsertedNotice(null);
@@ -107,11 +144,14 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
     setPropsObj({ ...next.defaultProps });
     setPropsJson(JSON.stringify(next.defaultProps, null, 2));
     setScriptText(next.sourceCode);
+    setCssText(next.defaultCss ?? '');
+    setCodeSubTab('tsx');
     setBatchText(JSON.stringify(next.sampleBatchRows, null, 2));
     setActiveBatchRow(null);
-    setFrame(24);
+    setFrame(28);
     setPlaying(false);
     setInsertedNotice(null);
+    setSandboxStatus({ status: next.runtime === 'browser' ? 'compiling' : 'ready', error: null });
   };
 
   const parsedJson = useMemo(() => {
@@ -150,8 +190,35 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
     [template.id, effectiveProps, project.config]
   );
 
-  // Live hot-reload script evaluation
+  const sandboxConfig = useMemo(
+    () => ({
+      width: metadata.width,
+      height: metadata.height,
+      fps: metadata.fps,
+      durationInFrames: metadata.durationInFrames,
+    }),
+    [metadata.width, metadata.height, metadata.fps, metadata.durationInFrames]
+  );
+
+  const stageFit = useMemo(() => {
+    if (stageSize.w === 0 || stageSize.h === 0) return null;
+    const availW = Math.max(160, stageSize.w - 24);
+    const availH = Math.max(90, stageSize.h - 24);
+    const aspect = metadata.width / Math.max(1, metadata.height);
+    let w = availW;
+    let h = w / aspect;
+    if (h > availH) {
+      h = availH;
+      w = h * aspect;
+    }
+    return { w: Math.floor(w), h: Math.floor(h) };
+  }, [stageSize, metadata.width, metadata.height]);
+
+  // Live hot-reload script evaluation (Canvas runtime only — Browser runtime compiles in sandbox)
   const evalResult = useMemo(() => {
+    if (runtimeMode === 'browser') {
+      return { ok: true as const, nodes: [], error: null };
+    }
     const customAttempt = evaluateCustomScript(
       scriptText,
       frame,
@@ -167,17 +234,23 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
       nodes: evaluateComposition(template.id, frame, effectiveProps, project.config),
       error: customAttempt.error,
     };
-  }, [scriptText, frame, effectiveProps, project.config, metadata.durationInFrames, template.id]);
+  }, [runtimeMode, scriptText, frame, effectiveProps, project.config, metadata.durationInFrames, template.id]);
 
   // Live-sync edits back to linked timeline clip if valid
-  const syncLinkedClip = (nextProps: Record<string, unknown>, nextScript: string) => {
+  const syncLinkedClip = (
+    nextProps: Record<string, unknown>,
+    nextScript: string,
+    nextCss = cssText
+  ) => {
     if (!linkedClip) return;
     onDispatch({
       type: 'run_composition',
       clipId: linkedClip.id,
       templateId: template.id,
       props: nextProps,
+      runtime: runtimeMode,
       customScript: nextScript !== template.sourceCode ? nextScript : undefined,
+      customCss: nextCss !== (template.defaultCss ?? '') ? nextCss : undefined,
     });
   };
 
@@ -196,6 +269,7 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
   }, [playing, metadata.durationInFrames, project.config.fps]);
 
   useEffect(() => {
+    if (runtimeMode === 'browser') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -225,14 +299,14 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
     }
 
     drawSceneNodes(ctx, evalResult.nodes, canvas.width, canvas.height);
-  }, [evalResult.nodes]);
+  }, [runtimeMode, evalResult.nodes]);
 
   const updateSchemaField = (key: string, value: unknown) => {
     setActiveBatchRow(null);
     const next = { ...effectiveProps, [key]: value };
     setPropsObj(next);
     setPropsJson(JSON.stringify(next, null, 2));
-    syncLinkedClip(next, scriptText);
+    syncLinkedClip(next, scriptText, cssText);
   };
 
   const handleInsertOnTimeline = () => {
@@ -242,7 +316,9 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
       props: effectiveProps,
       startFrame: project.playheadFrame,
       durationFrames: metadata.durationInFrames,
+      runtime: runtimeMode,
       customScript: scriptText !== template.sourceCode ? scriptText : undefined,
+      customCss: cssText !== (template.defaultCss ?? '') ? cssText : undefined,
     });
     setInsertedNotice(`Inserted ${template.name} (${metadata.durationInFrames}f)`);
   };
@@ -258,12 +334,16 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
         props: row,
         startFrame: cursor,
         durationFrames: rowMeta.durationInFrames,
+        runtime: runtimeMode,
         customScript: scriptText !== template.sourceCode ? scriptText : undefined,
+        customCss: cssText !== (template.defaultCss ?? '') ? cssText : undefined,
       });
       cursor += rowMeta.durationInFrames;
     }
     setInsertedNotice(`Inserted ${parsedBatch.rows.length} rows as Series`);
   };
+
+  const activeError = runtimeMode === 'browser' ? sandboxStatus.error : evalResult.error;
 
   return (
     <main className="flex-1 min-h-0 flex bg-[var(--surface-bg)] overflow-hidden">
@@ -281,9 +361,10 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
           </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
+        <div className="flex-1 overflow-y-auto p-1.5 pb-2 space-y-0.5">
           {BUILTIN_COMPOSITIONS.map((item) => {
             const active = item.id === template.id;
+            const isBrowser = item.runtime === 'browser';
             return (
               <button
                 key={item.id}
@@ -297,10 +378,15 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium truncate">{item.name}</span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--clip-comp)] shrink-0 opacity-80" />
+                  <span
+                    title={isBrowser ? 'Browser Sandbox (React + Tailwind v4)' : 'Native 2D Canvas'}
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      isBrowser ? 'bg-[var(--accent)] opacity-90' : 'bg-[var(--clip-comp)] opacity-75'
+                    }`}
+                  />
                 </div>
                 <div className="mt-0.5 text-[10px] font-mono tabular-nums text-[var(--text-tertiary)]">
-                  {item.category} · {item.durationFrames}f
+                  {isBrowser ? 'React' : item.category} · {item.durationFrames}f
                 </div>
               </button>
             );
@@ -326,8 +412,15 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
               {template.name}
             </span>
             <span className="text-[11px] font-mono tabular-nums text-[var(--text-tertiary)] truncate">
-              {evalResult.nodes.length} nodes ·{' '}
-              {activeBatchRow !== null ? `Row ${activeBatchRow + 1}` : 'Hot-reload active'}
+              {runtimeMode === 'browser'
+                ? activeBatchRow !== null
+                  ? `React · Tailwind v4 · Row ${activeBatchRow + 1}`
+                  : sandboxStatus.status === 'compiling'
+                    ? 'React · Tailwind v4 · Compiling…'
+                    : 'React · Tailwind v4 · Isolated Sandbox'
+                : `${evalResult.nodes.length} nodes · ${
+                    activeBatchRow !== null ? `Row ${activeBatchRow + 1}` : 'Hot-reload active'
+                  }`}
             </span>
             {linkedClip && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--accent-tint)] border border-[var(--accent-border)] text-[10px] font-mono text-[var(--accent)]">
@@ -367,21 +460,47 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 p-3 flex items-center justify-center overflow-hidden">
-          <canvas
-            ref={canvasRef}
-            data-testid="code-preview-canvas"
-            data-nodes={evalResult.nodes.length}
-            className="max-w-full max-h-full aspect-video rounded-[var(--r-sm)] border border-[var(--border)] shadow-lg"
-          />
+        <div
+          ref={stageWrapRef}
+          className="flex-1 min-h-0 p-3 flex items-center justify-center overflow-hidden"
+        >
+          {runtimeMode === 'browser' ? (
+            <div
+              style={
+                stageFit
+                  ? { width: stageFit.w, height: stageFit.h }
+                  : { aspectRatio: `${metadata.width} / ${metadata.height}` }
+              }
+              className={stageFit ? 'shrink-0' : 'w-full max-w-full max-h-full'}
+            >
+              <BrowserSandboxStage
+                code={scriptText}
+                css={cssText}
+                frame={frame}
+                props={effectiveProps}
+                config={sandboxConfig}
+                onStatusChange={setSandboxStatus}
+                testId="code-sandbox-iframe"
+                className="w-full h-full rounded-[var(--r-sm)] border border-[var(--border)] shadow-lg bg-black"
+              />
+            </div>
+          ) : (
+            <canvas
+              ref={canvasRef}
+              data-testid="code-preview-canvas"
+              data-nodes={evalResult.nodes.length}
+              className="max-w-full max-h-full aspect-video rounded-[var(--r-sm)] border border-[var(--border)] shadow-lg"
+            />
+          )}
         </div>
 
-        {evalResult.error && (
+        {activeError && (
           <div
             role="alert"
             className="mx-3 mb-2 px-3 py-1.5 rounded-[var(--r-sm)] bg-[var(--surface-elevated)] border border-[var(--danger)]/50 text-[11px] font-mono text-[var(--danger)]"
           >
-            Script error: {evalResult.error}
+            {runtimeMode === 'browser' ? 'Sandbox error: ' : 'Script error: '}
+            {activeError}
           </div>
         )}
 
@@ -452,26 +571,62 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
 
         {rightTab === 'code' && (
           <div className="flex-1 min-h-0 flex flex-col p-3 gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono text-[var(--text-tertiary)]">
-                Remotion-compatible · Hot reload
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              {runtimeMode === 'browser' ? (
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: 'tsx', label: 'Composition.tsx' },
+                      { id: 'css', label: 'styles.css' },
+                    ] as const
+                  ).map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setCodeSubTab(sub.id)}
+                      className={`h-6 px-2 rounded-[var(--r-sm)] text-[10px] font-mono border cut-transition ${
+                        codeSubTab === sub.id
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-[var(--text-primary)]'
+                          : 'bg-[var(--surface-control)] border-transparent text-[var(--text-tertiary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-[10px] font-mono text-[var(--text-tertiary)]">
+                  Remotion-compatible · Hot reload
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => {
+                  const defaultCss = template.defaultCss ?? '';
                   setScriptText(template.sourceCode);
-                  syncLinkedClip(effectiveProps, template.sourceCode);
+                  setCssText(defaultCss);
+                  syncLinkedClip(effectiveProps, template.sourceCode, defaultCss);
                 }}
-                className="h-6 px-2 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 cut-transition"
+                className="h-6 px-2 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 cut-transition shrink-0"
               >
                 <IconReset size={11} />
                 <span>Reset</span>
               </button>
             </div>
             <textarea
-              value={scriptText}
+              value={runtimeMode === 'browser' && codeSubTab === 'css' ? cssText : scriptText}
               onChange={(e) => {
                 const val = e.target.value;
+                if (runtimeMode === 'browser') {
+                  if (codeSubTab === 'css') {
+                    setCssText(val);
+                    syncLinkedClip(effectiveProps, scriptText, val);
+                  } else {
+                    setScriptText(val);
+                    syncLinkedClip(effectiveProps, val, cssText);
+                  }
+                  return;
+                }
                 setScriptText(val);
                 const check = evaluateCustomScript(
                   val,
@@ -480,14 +635,20 @@ export const CodeStudio: React.FC<CodeStudioProps> = ({
                   project.config,
                   metadata.durationInFrames
                 );
-                if (check.ok) syncLinkedClip(effectiveProps, val);
+                if (check.ok) syncLinkedClip(effectiveProps, val, cssText);
               }}
-              aria-label="Live composition script editor"
+              aria-label={
+                runtimeMode === 'browser' && codeSubTab === 'css'
+                  ? 'Composition custom CSS editor'
+                  : 'Live composition script editor'
+              }
               spellCheck={false}
               className="flex-1 p-2.5 bg-[var(--surface-bg)] border border-[var(--border)] rounded-[var(--r-sm)] text-[11px] font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] resize-none leading-relaxed"
             />
             <div className="px-2.5 py-2 rounded-[var(--r-sm)] bg-[var(--surface-elevated)] border border-[var(--border)] text-[10px] font-mono text-[var(--text-tertiary)] leading-relaxed">
-              Hooks: useCurrentFrame(), useVideoConfig(), interpolate(), interpolateColors(), spring(), Easing, Sequence()
+              {runtimeMode === 'browser'
+                ? 'Built-in: react, remotion, @remotion/{transitions,noise,paths,shapes,motion-blur,animation-utils,layout-utils}, cut/fx, motion/react, lucide-react · Tailwind v4'
+                : 'Hooks: useCurrentFrame(), useVideoConfig(), interpolate(), interpolateColors(), spring(), Easing, Sequence()'}
             </div>
           </div>
         )}

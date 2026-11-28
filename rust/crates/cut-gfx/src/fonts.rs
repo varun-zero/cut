@@ -13,6 +13,8 @@ pub const BUNDLED_ARABIC_FONT_BYTES: &[u8] = include_bytes!("../assets/NotoSansA
 /// Manages system font discovery, bundled permissive fallback fonts, and a local font cache directory.
 pub struct FontManager {
     font_system: FontSystem,
+    svg_fontdb: Arc<resvg::usvg::fontdb::Database>,
+    default_sans_family: String,
     cache_dir: Option<PathBuf>,
     system_fonts_loaded: bool,
     bundled_face_count: usize,
@@ -38,27 +40,31 @@ impl FontManager {
         }
 
         // Configure deterministic generic family defaults backed by system or bundled fonts.
-        if db
+        let default_sans_family = if db
             .faces()
             .any(|f| f.families.iter().any(|(name, _)| name == "Noto Sans"))
         {
-            db.set_sans_serif_family("Noto Sans");
+            "Noto Sans".to_string()
         } else if db
             .faces()
             .any(|f| f.families.iter().any(|(name, _)| name == "DejaVu Sans"))
         {
-            db.set_sans_serif_family("DejaVu Sans");
+            "DejaVu Sans".to_string()
         } else {
-            db.set_sans_serif_family("JetBrains Mono");
-        }
+            "JetBrains Mono".to_string()
+        };
+        db.set_sans_serif_family(default_sans_family.clone());
         db.set_monospace_family("JetBrains Mono");
-        db.set_serif_family("JetBrains Mono");
-        db.set_cursive_family("JetBrains Mono");
-        db.set_fantasy_family("JetBrains Mono");
+        db.set_serif_family(default_sans_family.clone());
+        db.set_cursive_family(default_sans_family.clone());
+        db.set_fantasy_family(default_sans_family.clone());
 
+        let svg_fontdb = build_svg_fontdb(load_system, cache_dir.as_deref(), &default_sans_family);
         let font_system = FontSystem::new_with_locale_and_db("en-US".to_string(), db);
         Self {
             font_system,
+            svg_fontdb,
+            default_sans_family,
             cache_dir,
             system_fonts_loaded: load_system,
             bundled_face_count,
@@ -95,12 +101,25 @@ impl FontManager {
         self.font_system
             .db_mut()
             .load_font_source(Source::Binary(Arc::new(bytes.to_vec())));
+        self.svg_fontdb = build_svg_fontdb(
+            self.system_fonts_loaded,
+            self.cache_dir.as_deref(),
+            &self.default_sans_family,
+        );
         self.cached_face_count += self.font_system.db().len().saturating_sub(before);
         Ok(target)
     }
 
     pub fn font_system_mut(&mut self) -> &mut FontSystem {
         &mut self.font_system
+    }
+
+    pub fn svg_fontdb(&self) -> Arc<resvg::usvg::fontdb::Database> {
+        Arc::clone(&self.svg_fontdb)
+    }
+
+    pub fn default_sans_family(&self) -> &str {
+        &self.default_sans_family
     }
 
     pub fn face_count(&self) -> usize {
@@ -147,6 +166,47 @@ impl FontManager {
             }
         }
         set.into_iter().collect()
+    }
+}
+
+fn build_svg_fontdb(
+    load_system: bool,
+    cache_dir: Option<&Path>,
+    default_sans_family: &str,
+) -> Arc<resvg::usvg::fontdb::Database> {
+    let mut svg_db = resvg::usvg::fontdb::Database::new();
+    if load_system {
+        svg_db.load_system_fonts();
+    }
+    svg_db.load_font_data(BUNDLED_LATIN_FONT_BYTES.to_vec());
+    svg_db.load_font_data(BUNDLED_ARABIC_FONT_BYTES.to_vec());
+    if let Some(dir) = cache_dir {
+        load_svg_fonts_from_dir(&mut svg_db, dir);
+    }
+    svg_db.set_sans_serif_family(default_sans_family.to_string());
+    svg_db.set_monospace_family("JetBrains Mono");
+    svg_db.set_serif_family(default_sans_family.to_string());
+    svg_db.set_cursive_family(default_sans_family.to_string());
+    svg_db.set_fantasy_family(default_sans_family.to_string());
+    Arc::new(svg_db)
+}
+
+fn load_svg_fonts_from_dir(db: &mut resvg::usvg::fontdb::Database, dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(str::to_ascii_lowercase);
+        if matches!(ext.as_deref(), Some("ttf" | "otf" | "ttc")) {
+            let _ = db.load_font_file(&path);
+        }
     }
 }
 

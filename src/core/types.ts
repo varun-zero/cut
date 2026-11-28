@@ -115,6 +115,8 @@ export interface CompClipConfig {
   templateId: string;
   props: Record<string, unknown>;
   customScript?: string;
+  customCss?: string;
+  runtime?: 'browser' | 'canvas';
 }
 
 export interface Clip {
@@ -340,6 +342,8 @@ export type Command =
       clipId?: string;
       trackId?: string;
       customScript?: string;
+      customCss?: string;
+      runtime?: 'browser' | 'canvas';
     }
   | {
       type: 'add_marker';

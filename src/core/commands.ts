@@ -631,6 +631,8 @@ function applyMutation(
           templateId: tpl.id,
           props: { ...tpl.defaultProps, ...cmd.props },
           customScript: cmd.customScript,
+          customCss: cmd.customCss,
+          runtime: cmd.runtime ?? tpl.runtime ?? 'canvas',
         };
         existing.name = tpl.name;
         return {
@@ -667,6 +669,8 @@ function applyMutation(
           templateId: tpl.id,
           props: { ...tpl.defaultProps, ...cmd.props },
           customScript: cmd.customScript,
+          customCss: cmd.customCss,
+          runtime: cmd.runtime ?? tpl.runtime ?? 'canvas',
         },
       });
       project.selectedClipId = clipId;

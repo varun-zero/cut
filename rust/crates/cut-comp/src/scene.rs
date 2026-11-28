@@ -53,7 +53,7 @@ pub enum CssLength {
     String(String),
 }
 
-/// CSS subset supported by `cut-comp`'s `taffy` flexbox layout and `cut-gfx`/`tiny-skia` renderer.
+/// CSS subset supported by `cut-comp`'s `taffy` layout and `cut-gfx`/`tiny-skia`/`resvg` renderer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NodeStyle {
@@ -65,16 +65,22 @@ pub struct NodeStyle {
     pub min_height: Option<CssLength>,
     pub max_width: Option<CssLength>,
     pub max_height: Option<CssLength>,
+    pub aspect_ratio: Option<CssLength>,
+    pub inset: Option<CssLength>,
     pub top: Option<CssLength>,
     pub right: Option<CssLength>,
     pub bottom: Option<CssLength>,
     pub left: Option<CssLength>,
     pub margin: Option<CssLength>,
+    pub margin_inline: Option<CssLength>,
+    pub margin_block: Option<CssLength>,
     pub margin_top: Option<CssLength>,
     pub margin_right: Option<CssLength>,
     pub margin_bottom: Option<CssLength>,
     pub margin_left: Option<CssLength>,
     pub padding: Option<CssLength>,
+    pub padding_inline: Option<CssLength>,
+    pub padding_block: Option<CssLength>,
     pub padding_top: Option<CssLength>,
     pub padding_right: Option<CssLength>,
     pub padding_bottom: Option<CssLength>,
@@ -83,31 +89,68 @@ pub struct NodeStyle {
     pub flex_wrap: Option<String>,
     pub justify_content: Option<String>,
     pub align_items: Option<String>,
+    pub align_content: Option<String>,
     pub align_self: Option<String>,
+    pub justify_self: Option<String>,
+    pub place_items: Option<String>,
     pub flex_grow: Option<f64>,
     pub flex_shrink: Option<f64>,
-    pub flex: Option<f64>,
+    pub flex_basis: Option<CssLength>,
+    pub flex: Option<CssLength>,
+    pub grid_template_columns: Option<String>,
+    pub grid_template_rows: Option<String>,
     pub gap: Option<CssLength>,
     pub row_gap: Option<CssLength>,
     pub column_gap: Option<CssLength>,
     pub transform: Option<String>,
+    pub transform_origin: Option<String>,
+    pub clip_path: Option<String>,
     pub opacity: Option<f64>,
     pub filter: Option<String>,
+    pub backdrop_filter: Option<String>,
     pub mix_blend_mode: Option<String>,
     pub border_radius: Option<CssLength>,
+    pub border_top_left_radius: Option<CssLength>,
+    pub border_top_right_radius: Option<CssLength>,
+    pub border_bottom_right_radius: Option<CssLength>,
+    pub border_bottom_left_radius: Option<CssLength>,
     pub overflow: Option<String>,
     pub background: Option<String>,
+    pub background_image: Option<String>,
     pub background_color: Option<String>,
+    pub background_size: Option<String>,
+    pub background_position: Option<String>,
+    pub background_clip: Option<String>,
+    pub border: Option<String>,
+    pub border_top: Option<String>,
+    pub border_right: Option<String>,
+    pub border_bottom: Option<String>,
+    pub border_left: Option<String>,
+    pub border_style: Option<String>,
     pub border_color: Option<String>,
     pub border_width: Option<CssLength>,
+    pub border_top_width: Option<CssLength>,
+    pub border_right_width: Option<CssLength>,
+    pub border_bottom_width: Option<CssLength>,
+    pub border_left_width: Option<CssLength>,
+    pub border_top_color: Option<String>,
+    pub border_right_color: Option<String>,
+    pub border_bottom_color: Option<String>,
+    pub border_left_color: Option<String>,
     pub box_shadow: Option<String>,
     pub color: Option<String>,
     pub font_size: Option<CssLength>,
     pub font_weight: Option<CssLength>,
+    pub font_style: Option<String>,
     pub font_family: Option<String>,
+    pub font_variant_numeric: Option<String>,
     pub line_height: Option<CssLength>,
     pub letter_spacing: Option<CssLength>,
     pub text_align: Option<String>,
+    pub text_transform: Option<String>,
+    pub text_shadow: Option<String>,
+    pub text_decoration: Option<String>,
+    pub white_space: Option<String>,
     pub object_fit: Option<String>,
     pub z_index: Option<i32>,
 }
@@ -156,6 +199,14 @@ pub enum CanvasDrawOp {
         width: f64,
         height: f64,
     },
+    RoundRect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        #[serde(default)]
+        radius: f64,
+    },
     FillRect {
         x: f64,
         y: f64,
@@ -163,6 +214,12 @@ pub enum CanvasDrawOp {
         height: f64,
     },
     StrokeRect {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    },
+    ClearRect {
         x: f64,
         y: f64,
         width: f64,
@@ -177,8 +234,43 @@ pub enum CanvasDrawOp {
     SetLineWidth {
         width: f64,
     },
+    SetLineCap {
+        cap: String,
+    },
+    SetLineJoin {
+        join: String,
+    },
+    SetLineDash {
+        segments: Vec<f64>,
+    },
+    SetLineDashOffset {
+        offset: f64,
+    },
     SetGlobalAlpha {
         alpha: f64,
+    },
+    Save,
+    Restore,
+    Translate {
+        x: f64,
+        y: f64,
+    },
+    Scale {
+        x: f64,
+        y: f64,
+    },
+    Rotate {
+        angle: f64,
+    },
+    #[serde(rename_all = "camelCase")]
+    FillText {
+        text: String,
+        x: f64,
+        y: f64,
+        #[serde(default)]
+        font: String,
+        #[serde(default)]
+        align: String,
     },
     Fill,
     Stroke,
@@ -388,8 +480,130 @@ pub struct HtmlLayerNodeProps {
     pub css: Option<String>,
 }
 
+/// Full inline SVG document serialized from JSX `<svg>...</svg>` elements and rendered via `resvg`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SvgDocNodeProps {
+    pub xml: String,
+    #[serde(default)]
+    pub width: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
+    #[serde(default = "default_true")]
+    pub preserve_aspect: bool,
+}
+
+/// Inline styled text span within a rich-text node (e.g. colored `<span>` syntax tokens).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RichTextSpan {
+    pub text: String,
+    #[serde(default)]
+    pub style: NodeStyle,
+}
+
 fn default_one() -> f64 {
     1.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Native cinematic post-processing pass (`<PostProcess />`) applied to the composited frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostProcessNodeProps {
+    #[serde(default)]
+    pub bloom_strength: f64,
+    #[serde(default = "default_bloom_threshold")]
+    pub bloom_threshold: f64,
+    #[serde(default = "default_bloom_radius")]
+    pub bloom_radius: f64,
+    #[serde(default)]
+    pub chromatic_aberration: f64,
+    #[serde(default)]
+    pub vignette: f64,
+    #[serde(default)]
+    pub grain: f64,
+    #[serde(default)]
+    pub scanlines: f64,
+    #[serde(default)]
+    pub exposure: f64,
+    #[serde(default = "default_one_f64")]
+    pub contrast: f64,
+    #[serde(default = "default_one_f64")]
+    pub saturation: f64,
+    #[serde(default)]
+    pub temperature: f64,
+    #[serde(default)]
+    pub seed: u64,
+}
+
+fn default_bloom_threshold() -> f64 {
+    0.72
+}
+
+fn default_bloom_radius() -> f64 {
+    10.0
+}
+
+fn default_one_f64() -> f64 {
+    1.0
+}
+
+/// Deterministic scrubbable native particle field (`<Particles />`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParticleFieldNodeProps {
+    #[serde(default = "default_particle_count")]
+    pub count: u32,
+    #[serde(default = "default_particle_seed")]
+    pub seed: String,
+    #[serde(default = "default_particle_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub colors: Vec<String>,
+    #[serde(default = "default_particle_min_size")]
+    pub min_size: f64,
+    #[serde(default = "default_particle_max_size")]
+    pub max_size: f64,
+    #[serde(default = "default_one_f64")]
+    pub speed: f64,
+    #[serde(default = "default_particle_glow")]
+    pub glow: f64,
+    #[serde(default)]
+    pub frame: f64,
+    #[serde(default = "default_particle_fps")]
+    pub fps: f64,
+}
+
+fn default_particle_count() -> u32 {
+    64
+}
+
+fn default_particle_seed() -> String {
+    "cut-particles".to_string()
+}
+
+fn default_particle_mode() -> String {
+    "ambient".to_string()
+}
+
+fn default_particle_min_size() -> f64 {
+    2.0
+}
+
+fn default_particle_max_size() -> f64 {
+    8.0
+}
+
+fn default_particle_glow() -> f64 {
+    0.7
+}
+
+fn default_particle_fps() -> f64 {
+    30.0
 }
 
 /// Declarative scene graph node returned from per-frame JS evaluation.
@@ -406,9 +620,13 @@ pub struct SceneNode {
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]
+    pub rich_spans: Vec<RichTextSpan>,
+    #[serde(default)]
     pub media: Option<MediaNodeProps>,
     #[serde(default)]
     pub svg_path: Option<SvgPathNodeProps>,
+    #[serde(default)]
+    pub svg_doc: Option<SvgDocNodeProps>,
     #[serde(default)]
     pub transition: Option<TransitionNodeProps>,
     #[serde(default)]
@@ -417,6 +635,10 @@ pub struct SceneNode {
     pub scene3d: Option<Scene3DNodeProps>,
     #[serde(default)]
     pub html_layer: Option<HtmlLayerNodeProps>,
+    #[serde(default)]
+    pub post_process: Option<PostProcessNodeProps>,
+    #[serde(default)]
+    pub particles: Option<ParticleFieldNodeProps>,
     #[serde(default)]
     pub canvas_ops: Vec<CanvasDrawOp>,
     #[serde(default)]

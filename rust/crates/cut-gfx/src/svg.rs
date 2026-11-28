@@ -1,15 +1,51 @@
+use crate::fonts::{FontManager, BUNDLED_ARABIC_FONT_BYTES, BUNDLED_LATIN_FONT_BYTES};
 use crate::{GfxError, RgbaBuffer};
 use cut_core::SvgData;
 use resvg::usvg::{Options, Tree};
+use std::sync::Arc;
 use tiny_skia::{Pixmap, Transform};
 
 /// Renders an SVG document via `resvg` into a straight RGBA8 surface of `width x height`.
 pub fn render_svg_clip(svg: &SvgData, width: u32, height: u32) -> Result<RgbaBuffer, GfxError> {
+    let mut db = resvg::usvg::fontdb::Database::new();
+    db.load_font_data(BUNDLED_LATIN_FONT_BYTES.to_vec());
+    db.load_font_data(BUNDLED_ARABIC_FONT_BYTES.to_vec());
+    db.set_sans_serif_family("JetBrains Mono");
+    db.set_monospace_family("JetBrains Mono");
+    let opts = Options {
+        fontdb: Arc::new(db),
+        font_family: "JetBrains Mono".to_string(),
+        ..Options::default()
+    };
+    render_svg_with_options(svg, width, height, &opts)
+}
+
+/// Renders an SVG document via `resvg` using the shared `FontManager` font database so `<text>`
+/// elements inside SVG render with full system/bundled/cached typography.
+pub fn render_svg_clip_with_fonts(
+    svg: &SvgData,
+    width: u32,
+    height: u32,
+    fonts: &FontManager,
+) -> Result<RgbaBuffer, GfxError> {
+    let opts = Options {
+        fontdb: fonts.svg_fontdb(),
+        font_family: fonts.default_sans_family().to_string(),
+        ..Options::default()
+    };
+    render_svg_with_options(svg, width, height, &opts)
+}
+
+fn render_svg_with_options(
+    svg: &SvgData,
+    width: u32,
+    height: u32,
+    opts: &Options<'_>,
+) -> Result<RgbaBuffer, GfxError> {
     if width == 0 || height == 0 {
         return Err(GfxError::InvalidDimensions(width, height));
     }
-    let tree = Tree::from_str(&svg.xml, &Options::default())
-        .map_err(|e| GfxError::SvgParse(e.to_string()))?;
+    let tree = Tree::from_str(&svg.xml, opts).map_err(|e| GfxError::SvgParse(e.to_string()))?;
     let mut pixmap =
         Pixmap::new(width, height).ok_or(GfxError::InvalidDimensions(width, height))?;
 

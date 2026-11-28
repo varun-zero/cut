@@ -17,6 +17,10 @@ import {
 } from './src/core/commands';
 import { createInitialStoreState } from './src/core/seed';
 import type { Command, EditorStoreState } from './src/core/types';
+import {
+  compileBrowserComposition,
+  getSandboxRuntimeBundle,
+} from './src/sandbox/sandboxCompiler';
 
 const execFileAsync = promisify(execFile);
 
@@ -49,6 +53,32 @@ async function startServer() {
       server: 'cut-agent',
       tools: MCP_TOOL_MANIFEST,
     });
+  });
+
+  // Self-contained browser sandbox runtime bundle (React 19, Motion, Lucide, Remotion/CUT SDK)
+  app.get('/api/sandbox/runtime-bundle', async (_req, res) => {
+    try {
+      const bundle = await getSandboxRuntimeBundle();
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({ ok: true, bundle });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to build sandbox runtime',
+      });
+    }
+  });
+
+  // Pure in-memory TSX + Tailwind v4 compiler for isolated iframe composition execution
+  app.post('/api/sandbox/compile', async (req, res) => {
+    if (typeof req.body?.code !== 'string') {
+      res.status(400).json({ ok: false, error: 'Missing required string field: code' });
+      return;
+    }
+    const code = req.body.code;
+    const css = typeof req.body?.css === 'string' ? req.body.css : '';
+    const result = await compileBrowserComposition({ code, css });
+    res.status(200).json(result);
   });
 
   // Unified JSON-RPC 2.0 / MCP command endpoint backed by src/core/commands.ts

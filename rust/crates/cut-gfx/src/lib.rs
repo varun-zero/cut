@@ -14,8 +14,8 @@ pub mod text;
 
 pub use fonts::FontManager;
 pub use shapes::render_shape_clip;
-pub use svg::render_svg_clip;
-pub use text::render_text_clip;
+pub use svg::{render_svg_clip, render_svg_clip_with_fonts};
+pub use text::{measure_text_clip, render_text_clip};
 
 use thiserror::Error;
 

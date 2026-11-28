@@ -179,10 +179,38 @@ fn eval_animator_for_unit(
     }
 }
 
+fn resolve_css_font_family<'a>(raw_stack: &'a str, fonts: &FontManager) -> Family<'a> {
+    for candidate in raw_stack.split(',') {
+        let clean = candidate.trim().trim_matches(['"', '\'']).trim();
+        if clean.is_empty() {
+            continue;
+        }
+        match clean.to_ascii_lowercase().as_str() {
+            "monospace" | "ui-monospace" | "sfmono-regular" | "menlo" | "consolas" => {
+                if fonts.has_family(clean) {
+                    return Family::Name(clean);
+                }
+                return Family::Monospace;
+            }
+            "serif" | "ui-serif" => return Family::Serif,
+            "sans-serif" | "system-ui" | "-apple-system" | "blinkmacsystemfont"
+            | "ui-sans-serif" => return Family::SansSerif,
+            "cursive" => return Family::Cursive,
+            "fantasy" => return Family::Fantasy,
+            _ => {
+                if fonts.has_family(clean) {
+                    return Family::Name(clean);
+                }
+            }
+        }
+    }
+    Family::SansSerif
+}
+
 fn shape_buffer_at_scale(
     text: &TextClipData,
-    box_w: f32,
-    box_h: f32,
+    box_w: Option<f32>,
+    box_h: Option<f32>,
     scale: f32,
     fonts: &mut FontManager,
 ) -> (Buffer, f32, f32) {
@@ -192,14 +220,17 @@ fn shape_buffer_at_scale(
         fonts.font_system_mut(),
         Metrics::new(base_size, base_leading),
     );
-    buffer.set_wrap(fonts.font_system_mut(), Wrap::WordOrGlyph);
-    buffer.set_size(fonts.font_system_mut(), Some(box_w), Some(box_h));
+    buffer.set_wrap(
+        fonts.font_system_mut(),
+        if box_w.is_some() {
+            Wrap::WordOrGlyph
+        } else {
+            Wrap::None
+        },
+    );
+    buffer.set_size(fonts.font_system_mut(), box_w, box_h);
 
-    let default_family = if fonts.has_family(&text.font_family) {
-        Family::Name(&text.font_family)
-    } else {
-        Family::SansSerif
-    };
+    let default_family = resolve_css_font_family(&text.font_family, fonts);
     let allow_italic = fonts.has_italic_face();
     let base_attrs = Attrs::new()
         .family(default_family)
@@ -233,9 +264,7 @@ fn shape_buffer_at_scale(
     for (idx, span) in text.spans.iter().enumerate() {
         let mut attrs = base_attrs;
         if let Some(ref fam) = span.style.font_family {
-            if fonts.has_family(fam) {
-                attrs = attrs.family(Family::Name(fam));
-            }
+            attrs = attrs.family(resolve_css_font_family(fam, fonts));
         }
         if let Some(w) = span.style.weight {
             attrs = attrs.weight(Weight(w.clamp(100, 900)));
@@ -291,11 +320,43 @@ fn shape_buffer_at_scale(
 
     let mut max_w = 0.0f32;
     let mut max_h = 0.0f32;
+    let mut byte_tracking: Vec<f32> = Vec::new();
+    for span in &text.spans {
+        let tr = (span.style.tracking.unwrap_or(text.tracking) as f32) * scale;
+        byte_tracking.extend(std::iter::repeat_n(tr, span.text.len()));
+    }
     for run in buffer.layout_runs() {
-        max_w = max_w.max(run.line_w);
+        let mut extra_track = 0.0f32;
+        for (gi, glyph) in run.glyphs.iter().enumerate() {
+            if gi > 0 {
+                extra_track += byte_tracking
+                    .get(glyph.start)
+                    .copied()
+                    .unwrap_or(text.tracking as f32 * scale);
+            }
+        }
+        max_w = max_w.max((run.line_w + extra_track).max(0.0));
         max_h = max_h.max(run.line_top + run.line_height);
     }
     (buffer, max_w, max_h)
+}
+
+/// Measures the exact shaped pixel `(width, height)` of a `TextClipData` using `cosmic-text`
+/// (including multi-span styles, font stack resolution, and letter-spacing tracking).
+pub fn measure_text_clip(
+    text: &TextClipData,
+    max_width: Option<f32>,
+    fonts: &mut FontManager,
+) -> (f32, f32) {
+    let (_buffer, shaped_w, shaped_h) = shape_buffer_at_scale(
+        text,
+        max_width.map(|w| w.max(4.0)),
+        None,
+        1.0,
+        fonts,
+    );
+    let min_h = (text.font_size as f32 * (text.leading as f32).max(0.8)).max(text.font_size as f32);
+    (shaped_w.ceil(), shaped_h.max(min_h).ceil())
 }
 
 fn composite_straight(dst: &mut [u8; 4], src: [f32; 4]) {
@@ -504,8 +565,13 @@ pub fn render_text_clip(
         let mut best_scale = 0.2f32;
         for _ in 0..8 {
             let mid = (lo + hi) * 0.5;
-            let (_, mw, mh) =
-                shape_buffer_at_scale(text, target_box_w, target_box_h * 4.0, mid, fonts);
+            let (_, mw, mh) = shape_buffer_at_scale(
+                text,
+                Some(target_box_w),
+                Some(target_box_h * 4.0),
+                mid,
+                fonts,
+            );
             if mw <= target_box_w + 1.0 && mh <= target_box_h + 1.0 {
                 best_scale = mid;
                 lo = mid;
@@ -514,13 +580,25 @@ pub fn render_text_clip(
             }
         }
         scale = best_scale;
-        shape_buffer_at_scale(text, target_box_w, target_box_h * 2.0, scale, fonts)
+        shape_buffer_at_scale(
+            text,
+            Some(target_box_w),
+            Some(target_box_h * 2.0),
+            scale,
+            fonts,
+        )
     } else {
-        shape_buffer_at_scale(text, target_box_w, target_box_h * 2.0, scale, fonts)
+        shape_buffer_at_scale(
+            text,
+            Some(target_box_w),
+            Some(target_box_h * 2.0),
+            scale,
+            fonts,
+        )
     };
 
     let origin_x = (wf - target_box_w) * 0.5;
-    let origin_y = ((hf - shaped_h.min(hf)) * 0.5).max(2.0);
+    let origin_y = ((hf - shaped_h.min(hf)) * 0.5).max(0.0);
 
     // Gather positioned glyphs, applying TextOnPath and TextAnimator transforms.
     let path_samples: Option<(Vec<PathSample>, &TextOnPath)> = text
@@ -549,6 +627,20 @@ pub fn render_text_clip(
 
     for (line_idx, run) in buffer.layout_runs().enumerate() {
         let mut prev_ws = true;
+        let mut total_line_tracking = 0.0f32;
+        for (gi, glyph) in run.glyphs.iter().enumerate() {
+            if gi > 0 {
+                total_line_tracking += byte_tracking
+                    .get(glyph.start)
+                    .copied()
+                    .unwrap_or(text.tracking as f32 * scale);
+            }
+        }
+        let tracking_align_shift = match text.align {
+            TextAlign::Center => -total_line_tracking * 0.5,
+            TextAlign::Right => -total_line_tracking,
+            _ => 0.0,
+        };
         let mut tracking_accum = 0.0f32;
         for (gi, glyph) in run.glyphs.iter().enumerate() {
             let ch = run
@@ -587,7 +679,11 @@ pub fn render_text_clip(
                 let s = sample_at_dist(samples, dist);
                 (s.x, s.y, if top.align_to_tangent { s.angle } else { 0.0 })
             } else {
-                (phys.x as f32 + tracking_accum, phys.y as f32, 0.0)
+                (
+                    phys.x as f32 + tracking_accum + tracking_align_shift,
+                    phys.y as f32,
+                    0.0,
+                )
             };
 
             raw_glyphs.push((

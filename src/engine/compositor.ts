@@ -299,14 +299,16 @@ export function renderProjectFrame(
       }
 
       if (clip.kind === 'comp' && clip.compConfig) {
-        const nodes = evaluateComposition(
-          clip.compConfig.templateId,
-          localFrame,
-          clip.compConfig.props,
-          project.config,
-          clip.compConfig.customScript
-        );
-        drawSceneNodes(ctx, nodes, width, height);
+        if (clip.compConfig.runtime !== 'browser') {
+          const nodes = evaluateComposition(
+            clip.compConfig.templateId,
+            localFrame,
+            clip.compConfig.props,
+            project.config,
+            clip.compConfig.customScript
+          );
+          drawSceneNodes(ctx, nodes, width, height);
+        }
       } else if (clip.kind === 'text') {
         drawTextClip(ctx, clip, frame, width, height);
       } else if (clip.kind === 'video' || clip.kind === 'image') {
