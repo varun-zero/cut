@@ -491,7 +491,38 @@ function applyMutation(
       if (cmd.speed !== undefined) clip.speed = clamp(cmd.speed, 0.25, 8);
       if (cmd.reversed !== undefined) clip.reversed = cmd.reversed;
       if (cmd.blendMode !== undefined) clip.blendMode = cmd.blendMode;
+      if (cmd.disabled !== undefined) clip.disabled = cmd.disabled;
       return { ok: true, summary: `Updated properties on '${clip.name}'` };
+    }
+
+    case 'set_work_area': {
+      const currentIn = project.inFrame ?? 0;
+      const currentOut = project.outFrame ?? project.totalFrames;
+      const nextIn = cmd.inFrame !== undefined ? clamp(Math.round(cmd.inFrame), 0, project.totalFrames - 1) : currentIn;
+      const nextOut = cmd.outFrame !== undefined ? clamp(Math.round(cmd.outFrame), 1, project.totalFrames) : currentOut;
+      project.inFrame = Math.min(nextIn, nextOut - 1);
+      project.outFrame = Math.max(nextOut, project.inFrame + 1);
+      return { ok: true, summary: `Work area ${project.inFrame}f–${project.outFrame}f` };
+    }
+
+    case 'reorder_track': {
+      const fromIdx = project.tracks.findIndex((t) => t.id === cmd.trackId);
+      if (fromIdx === -1) {
+        return {
+          ok: false,
+          error: {
+            code: 'TRACK_NOT_FOUND',
+            message: `Track '${cmd.trackId}' not found.`,
+            fixHint: 'Pass a valid trackId.',
+          },
+        };
+      }
+      const targetIdx = clamp(Math.round(cmd.toIndex), 0, project.tracks.length - 1);
+      if (fromIdx !== targetIdx) {
+        const [moved] = project.tracks.splice(fromIdx, 1);
+        project.tracks.splice(targetIdx, 0, moved);
+      }
+      return { ok: true, summary: `Moved track '${cmd.trackId}' to position ${targetIdx + 1}` };
     }
 
     case 'set_transition': {
@@ -601,7 +632,7 @@ function applyMutation(
           props: { ...tpl.defaultProps, ...cmd.props },
           customScript: cmd.customScript,
         };
-        existing.name = `${tpl.name} (Comp)`;
+        existing.name = tpl.name;
         return {
           ok: true,
           summary: `Updated composition '${tpl.name}' props on '${existing.id}'`,
@@ -619,7 +650,7 @@ function applyMutation(
         id: clipId,
         trackId: compTrack.id,
         kind: 'comp',
-        name: `${tpl.name} (Comp)`,
+        name: tpl.name,
         startFrame,
         durationFrames,
         sourceInFrame: 0,

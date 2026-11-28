@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Download, X } from 'lucide-react';
 import type { ProjectState } from '../core/types';
 import {
   exportCurrentFramePng,
@@ -8,6 +7,7 @@ import {
   exportViaServerFfmpeg,
   exportVideoWebM,
 } from '../engine/exporter';
+import { IconClose, IconExport } from './Icons';
 
 interface ExportModalProps {
   open: boolean;
@@ -87,25 +87,30 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, project, onClose
       aria-modal="true"
       aria-label="Export Project"
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-[var(--backdrop)] backdrop-blur-[8px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[var(--backdrop)] backdrop-blur-[6px] flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg bg-[var(--panel)] border border-[var(--line)] rounded-[var(--r-lg)] flex flex-col overflow-hidden"
+        className="w-full max-w-lg bg-[var(--surface-panel)] border border-[var(--border-strong)] rounded-[var(--r-lg)] shadow-2xl flex flex-col overflow-hidden"
       >
-        <div className="h-10 px-4 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[var(--text)]">Export</h2>
+        <div className="h-10 px-4 bg-[var(--surface-elevated)] border-b border-[var(--border)] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <h2 className="text-[13px] font-semibold text-[var(--text-primary)]">Export</h2>
+            <span className="text-[11px] font-mono text-[var(--text-tertiary)]">
+              {project.config.width}×{project.config.height} · {project.config.fps}fps
+            </span>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close export modal"
-            className="w-7 h-7 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] flex items-center justify-center text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-[120ms]"
+            className="w-6 h-6 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] cut-transition"
           >
-            <X className="w-4 h-4" strokeWidth={1.75} />
+            <IconClose size={13} />
           </button>
         </div>
 
-        <div className="px-4 pb-4 pt-1 space-y-1.5">
+        <div className="p-4 space-y-1.5">
           {PRESETS.map((item) => {
             const selected = preset === item.id;
             return (
@@ -118,54 +123,56 @@ export const ExportModal: React.FC<ExportModalProps> = ({ open, project, onClose
                   setErrorMessage(null);
                   setProgress(null);
                 }}
-                className={`w-full px-3 py-2.5 rounded-[var(--r-md)] border text-left flex items-center justify-between gap-3 transition-colors duration-[120ms] ${
+                className={`w-full px-3 py-2 rounded-[var(--r-md)] border text-left flex items-center justify-between gap-3 cut-transition ${
                   selected
-                    ? 'bg-[var(--raised-2)] border-[var(--line)] text-[var(--text)]'
-                    : 'bg-[var(--raised)] border-transparent text-[var(--text-dim)] hover:bg-[var(--raised-2)] hover:text-[var(--text)]'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-[var(--text-primary)]'
+                    : 'bg-[var(--surface-elevated)] border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--surface-control)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <span className="text-xs font-medium">{item.title}</span>
-                <span className="text-[11px] font-mono text-[var(--text-dim)]">{item.spec}</span>
+                <span className="text-[12px] font-medium">{item.title}</span>
+                <span className="text-[11px] font-mono text-[var(--text-tertiary)]">
+                  {item.spec}
+                </span>
               </button>
             );
           })}
 
           {progress !== null && (
             <div className="pt-2 space-y-1">
-              <div className="h-1.5 w-full bg-[var(--raised-2)] rounded-[var(--r-full)] overflow-hidden">
+              <div className="h-1.5 w-full bg-[var(--surface-control)] rounded-[var(--r-full)] overflow-hidden">
                 <div
                   className="h-full bg-[var(--accent)] rounded-[var(--r-full)] transition-[width] duration-[120ms]"
                   style={{ width: `${progress}%` }}
                 />
               </div>
-              <div className="text-[11px] font-mono tabular-nums text-[var(--text-dim)]">
+              <div className="text-[10px] font-mono tabular-nums text-[var(--text-tertiary)]">
                 {progress}%
               </div>
             </div>
           )}
 
           {statusMessage && (
-            <div className="pt-1 text-xs font-mono text-[var(--text)]">{statusMessage}</div>
+            <div className="pt-1 text-[11px] font-mono text-[var(--success)]">{statusMessage}</div>
           )}
           {errorMessage && (
-            <div className="pt-1 text-xs font-mono text-[var(--text-dim)]">{errorMessage}</div>
+            <div className="pt-1 text-[11px] font-mono text-[var(--danger)]">{errorMessage}</div>
           )}
         </div>
 
-        <div className="px-4 py-3 flex items-center justify-end gap-2">
+        <div className="px-4 py-3 bg-[var(--surface-elevated)] border-t border-[var(--border)] flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="h-8 px-3.5 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-xs text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-[120ms]"
+            className="h-7 px-3 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cut-transition"
           >
             Close
           </button>
           <button
             type="button"
             onClick={handleRunExport}
-            className="h-8 px-4 rounded-[var(--r-md)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--on-accent)] text-xs font-semibold flex items-center gap-1.5 transition-colors duration-[120ms]"
+            className="h-7 px-3.5 rounded-[var(--r-sm)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--on-accent)] text-[11px] font-semibold flex items-center gap-1.5 cut-transition"
           >
-            <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <IconExport size={13} />
             <span>Start export</span>
           </button>
         </div>

@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Play, RotateCcw, Undo2 } from 'lucide-react';
 import {
   MCP_TOOL_MANIFEST,
   queryAudioLevels,
@@ -13,10 +12,13 @@ import type {
   CommandResult,
   ProjectState,
 } from '../core/types';
+import { IconAgent, IconClose, IconPlay, IconReset, IconUndo } from './Icons';
 
 interface AgentConsoleProps {
   project: ProjectState;
   auditLog: AuditLogEntry[];
+  width?: number;
+  onClose?: () => void;
   onDispatchAgent: (cmd: Command, dryRun?: boolean) => CommandResult;
   onDispatchBatch: (commands: Command[], dryRun?: boolean) => CommandResult;
 }
@@ -43,13 +45,17 @@ const ROLLBACK_DEMO_JSON = JSON.stringify(
   2
 );
 
+type DrawerTab = 'macros' | 'batch' | 'output' | 'audit' | 'mcp';
+
 export const AgentConsole: React.FC<AgentConsoleProps> = ({
   project,
   auditLog,
+  width = 380,
+  onClose,
   onDispatchAgent,
   onDispatchBatch,
 }) => {
-  const [rightTab, setRightTab] = useState<'output' | 'log' | 'mcp'>('output');
+  const [tab, setTab] = useState<DrawerTab>('macros');
   const [batchJson, setBatchJson] = useState(DEFAULT_BATCH_JSON);
   const [dryRun, setDryRun] = useState(false);
   const [rpcOutput, setRpcOutput] = useState<string>(() =>
@@ -67,7 +73,6 @@ export const AgentConsole: React.FC<AgentConsoleProps> = ({
 
   const runSemantic = (cmd: Command) => {
     const res = onDispatchAgent(cmd, dryRun);
-    setRightTab('output');
     setRpcOutput(
       JSON.stringify(
         {
@@ -107,7 +112,7 @@ export const AgentConsole: React.FC<AgentConsoleProps> = ({
         payload = queryAudioLevels(project, project.playheadFrame);
         break;
     }
-    setRightTab('output');
+    setTab('output');
     setRpcOutput(
       JSON.stringify({ jsonrpc: '2.0', method: `query/${name}`, result: payload }, null, 2)
     );
@@ -117,6 +122,7 @@ export const AgentConsole: React.FC<AgentConsoleProps> = ({
     try {
       const parsed = JSON.parse(batchJson);
       if (!Array.isArray(parsed)) {
+        setTab('output');
         setRpcOutput(
           JSON.stringify(
             {
@@ -134,7 +140,7 @@ export const AgentConsole: React.FC<AgentConsoleProps> = ({
         return;
       }
       const res = onDispatchBatch(parsed as Command[], dryRun);
-      setRightTab('output');
+      setTab('output');
       setRpcOutput(
         JSON.stringify(
           {
@@ -153,7 +159,7 @@ export const AgentConsole: React.FC<AgentConsoleProps> = ({
         )
       );
     } catch (e) {
-      setRightTab('output');
+      setTab('output');
       setRpcOutput(
         JSON.stringify(
           {
@@ -174,12 +180,24 @@ export const AgentConsole: React.FC<AgentConsoleProps> = ({
   const videoClips = project.clips.filter((c) => c.kind === 'video');
 
   return (
-    <main className="flex-1 min-h-0 flex gap-2 overflow-hidden">
-      {/* Left: Semantic Helpers & Read Queries */}
-      <aside className="w-72 shrink-0 bg-[var(--panel)] rounded-[var(--r-lg)] flex flex-col overflow-hidden">
-        <div className="h-10 px-3.5 flex items-center justify-between shrink-0">
-          <h2 className="text-xs font-semibold text-[var(--text)]">Semantic helpers</h2>
-          <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] cursor-pointer transition-colors duration-[120ms]">
+    <aside
+      style={{ width }}
+      aria-label="Agent MCP Console"
+      className="shrink-0 bg-[var(--surface-panel)] border-l border-[var(--border)] flex flex-col min-h-0 overflow-hidden"
+    >
+      {/* Header */}
+      <div className="h-9 px-3 bg-[var(--surface-elevated)] border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <IconAgent size={13} className="text-[var(--accent)] shrink-0" />
+          <span className="text-[12px] font-semibold text-[var(--text-primary)] truncate">
+            Agent
+          </span>
+          <span className="text-[10px] font-mono text-[var(--text-tertiary)] shrink-0">
+            /api/rpc
+          </span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <label className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer">
             <input
               type="checkbox"
               checked={dryRun}
@@ -188,261 +206,287 @@ export const AgentConsole: React.FC<AgentConsoleProps> = ({
             />
             <span>Dry run</span>
           </label>
+          <button
+            type="button"
+            onClick={() => runSemantic({ type: 'undo' })}
+            title="Undo last agent command"
+            className="w-6 h-6 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center cut-transition"
+          >
+            <IconUndo size={12} />
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Agent panel"
+              className="w-6 h-6 rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--surface-control)] hover:text-[var(--text-primary)] flex items-center justify-center cut-transition"
+            >
+              <IconClose size={13} />
+            </button>
+          )}
         </div>
+      </div>
 
-        <div className="flex-1 overflow-y-auto px-3.5 pb-3.5 space-y-5">
-          <div className="grid grid-cols-1 gap-1.5">
+      {/* Tabs */}
+      <div className="h-8 px-2.5 border-b border-[var(--border)] flex items-center gap-3.5 shrink-0">
+        {(
+          [
+            { id: 'macros', label: 'Macros' },
+            { id: 'batch', label: 'Batch' },
+            { id: 'output', label: 'Result' },
+            { id: 'audit', label: `Audit (${auditLog.length})` },
+            { id: 'mcp', label: `MCP (${MCP_TOOL_MANIFEST.length})` },
+          ] as const
+        ).map((t) => {
+          const active = tab === t.id;
+          return (
             <button
+              key={t.id}
               type="button"
-              onClick={() => runSemantic({ type: 'reframe_9_16' })}
-              className={`h-8 px-3 rounded-[var(--r-md)] text-left text-xs transition-colors duration-[120ms] flex items-center justify-between ${
-                project.config.aspectLabel === '9:16'
-                  ? 'bg-[var(--raised-2)] text-[var(--text)] border-b border-[var(--accent)] font-medium'
-                  : 'bg-[var(--raised)] hover:bg-[var(--raised-2)] text-[var(--text)]'
+              onClick={() => setTab(t.id)}
+              className={`relative h-full text-[11px] font-medium whitespace-nowrap flex items-center cut-transition ${
+                active
+                  ? 'text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <span>Reframe 9:16</span>
-              <span className="text-[10px] font-mono tabular-nums text-[var(--text-dim)]">
-                1080×1920
-              </span>
+              <span>{t.label}</span>
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 inset-x-0 h-[2px] bg-[var(--accent)]"
+                />
+              )}
             </button>
-            <button
-              type="button"
-              onClick={() => runSemantic({ type: 'reframe_16_9' })}
-              className={`h-8 px-3 rounded-[var(--r-md)] text-left text-xs transition-colors duration-[120ms] flex items-center justify-between ${
-                project.config.aspectLabel === '16:9'
-                  ? 'bg-[var(--raised-2)] text-[var(--text)] border-b border-[var(--accent)] font-medium'
-                  : 'bg-[var(--raised)] hover:bg-[var(--raised-2)] text-[var(--text)]'
-              }`}
-            >
-              <span>Reframe 16:9</span>
-              <span className="text-[10px] font-mono tabular-nums text-[var(--text-dim)]">
-                1920×1080
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => runSemantic({ type: 'cut_to_beat', bpm: 120 })}
-              className="h-8 px-3 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-left text-xs text-[var(--text)] flex items-center justify-between transition-colors duration-[120ms]"
-            >
-              <span>Cut to beat</span>
-              <span className="text-[10px] font-mono text-[var(--text-dim)]">120 BPM</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => runSemantic({ type: 'remove_silences', threshold: 0.14 })}
-              className="h-8 px-3 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-left text-xs text-[var(--text)] flex items-center justify-between transition-colors duration-[120ms]"
-            >
-              <span>Remove silences</span>
-              <span className="text-[10px] font-mono text-[var(--text-dim)]">Ripple</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => runSemantic({ type: 'add_captions' })}
-              className="h-8 px-3 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-left text-xs text-[var(--text)] flex items-center justify-between transition-colors duration-[120ms]"
-            >
-              <span>Add captions</span>
-              <span className="text-[10px] font-mono text-[var(--text-dim)]">Karaoke</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => runSemantic({ type: 'normalize_audio', targetLufs: -14 })}
-              className="h-8 px-3 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-left text-xs text-[var(--text)] flex items-center justify-between transition-colors duration-[120ms]"
-            >
-              <span>Normalize audio</span>
-              <span className="text-[10px] font-mono text-[var(--text-dim)]">-14 LUFS</span>
-            </button>
-            <button
-              type="button"
-              disabled={videoClips.length < 2}
-              onClick={() =>
-                videoClips.length >= 2 &&
-                runSemantic({
-                  type: 'color_match',
-                  sourceClipId: videoClips[0].id,
-                  targetClipId: videoClips[1].id,
-                })
-              }
-              className="h-8 px-3 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-left text-xs text-[var(--text)] flex items-center justify-between disabled:opacity-40 transition-colors duration-[120ms]"
-            >
-              <span>Color match A → B</span>
-              <span className="text-[10px] font-mono text-[var(--text-dim)]">Grade</span>
-            </button>
-          </div>
+          );
+        })}
+      </div>
 
-          <div className="pt-4 border-t border-[var(--line)] space-y-2">
-            <h2 className="text-xs font-semibold text-[var(--text)]">Query tools</h2>
-            <div className="grid grid-cols-1 gap-1.5">
-              {[
-                'get_timeline',
-                'list_assets',
-                'search_transcript',
-                'get_scene_cuts',
-                'get_audio_levels',
-              ].map((q) => (
+      {/* Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3">
+        {tab === 'macros' && (
+          <>
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)]">
+                Semantic Macros (Live Co-Editing)
+              </div>
+              <div className="grid grid-cols-1 gap-1">
                 <button
-                  key={q}
                   type="button"
-                  onClick={() => runQuery(q)}
-                  className="h-7 px-2.5 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-left text-[11px] font-mono text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-[120ms]"
+                  onClick={() => runSemantic({ type: 'reframe_9_16' })}
+                  className={`h-7 px-2.5 rounded-[var(--r-sm)] border text-left text-[11px] cut-transition flex items-center justify-between ${
+                    project.config.aspectLabel === '9:16'
+                      ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-[var(--text-primary)] font-medium'
+                      : 'bg-[var(--surface-control)] border-transparent hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)]'
+                  }`}
                 >
-                  {q}()
+                  <span>Reframe 9:16</span>
+                  <span className="text-[10px] font-mono tabular-nums text-[var(--text-tertiary)]">
+                    1080×1920
+                  </span>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => runSemantic({ type: 'reframe_16_9' })}
+                  className={`h-7 px-2.5 rounded-[var(--r-sm)] border text-left text-[11px] cut-transition flex items-center justify-between ${
+                    project.config.aspectLabel === '16:9'
+                      ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-[var(--text-primary)] font-medium'
+                      : 'bg-[var(--surface-control)] border-transparent hover:bg-[var(--surface-control-hover)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  <span>Reframe 16:9</span>
+                  <span className="text-[10px] font-mono tabular-nums text-[var(--text-tertiary)]">
+                    1920×1080
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runSemantic({ type: 'cut_to_beat', bpm: 120 })}
+                  className="h-7 px-2.5 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-left text-[11px] text-[var(--text-primary)] flex items-center justify-between cut-transition"
+                >
+                  <span>Cut to beat</span>
+                  <span className="text-[10px] font-mono text-[var(--text-tertiary)]">120 BPM</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runSemantic({ type: 'remove_silences', threshold: 0.14 })}
+                  className="h-7 px-2.5 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-left text-[11px] text-[var(--text-primary)] flex items-center justify-between cut-transition"
+                >
+                  <span>Remove silences</span>
+                  <span className="text-[10px] font-mono text-[var(--text-tertiary)]">Ripple</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runSemantic({ type: 'add_captions' })}
+                  className="h-7 px-2.5 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-left text-[11px] text-[var(--text-primary)] flex items-center justify-between cut-transition"
+                >
+                  <span>Add captions</span>
+                  <span className="text-[10px] font-mono text-[var(--text-tertiary)]">Karaoke</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => runSemantic({ type: 'normalize_audio', targetLufs: -14 })}
+                  className="h-7 px-2.5 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-left text-[11px] text-[var(--text-primary)] flex items-center justify-between cut-transition"
+                >
+                  <span>Normalize audio</span>
+                  <span className="text-[10px] font-mono text-[var(--text-tertiary)]">-14 LUFS</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={videoClips.length < 2}
+                  onClick={() =>
+                    videoClips.length >= 2 &&
+                    runSemantic({
+                      type: 'color_match',
+                      sourceClipId: videoClips[0].id,
+                      targetClipId: videoClips[1].id,
+                    })
+                  }
+                  className="h-7 px-2.5 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-left text-[11px] text-[var(--text-primary)] flex items-center justify-between disabled:opacity-40 cut-transition"
+                >
+                  <span>Color match A → B</span>
+                  <span className="text-[10px] font-mono text-[var(--text-tertiary)]">Grade</span>
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      </aside>
 
-      {/* Center: Atomic Batch Transaction Composer */}
-      <section className="flex-1 min-w-0 flex flex-col bg-[var(--panel)] rounded-[var(--r-lg)] overflow-hidden">
-        <div className="h-10 px-4 flex items-center justify-between gap-3 shrink-0">
-          <span className="text-xs font-semibold text-[var(--text)]">
-            Batch transaction · JSON-RPC
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setBatchJson(DEFAULT_BATCH_JSON)}
-              className="h-7 px-2.5 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] transition-colors duration-[120ms]"
-            >
-              Valid batch
-            </button>
-            <button
-              type="button"
-              onClick={() => setBatchJson(ROLLBACK_DEMO_JSON)}
-              className="h-7 px-2.5 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] flex items-center gap-1 transition-colors duration-[120ms]"
-            >
-              <RotateCcw className="w-3 h-3" strokeWidth={1.75} />
-              <span>Rollback test</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => runSemantic({ type: 'undo' })}
-              aria-label="Undo last agent edit"
-              className="h-7 px-2.5 rounded-[var(--r-md)] bg-[var(--raised)] hover:bg-[var(--raised-2)] text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] flex items-center gap-1 transition-colors duration-[120ms]"
-            >
-              <Undo2 className="w-3 h-3" strokeWidth={1.75} />
-              <span>Undo</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExecuteBatch}
-              className="h-7 px-3 rounded-[var(--r-md)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--on-accent)] text-xs font-semibold flex items-center gap-1.5 transition-colors duration-[120ms]"
-            >
-              <Play className="w-3 h-3" strokeWidth={1.75} />
-              <span>{dryRun ? 'Validate batch' : 'Execute batch'}</span>
-            </button>
-          </div>
-        </div>
+            <div className="pt-2.5 border-t border-[var(--border)] space-y-1.5">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)]">
+                Read-Only Queries
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {[
+                  'get_timeline',
+                  'list_assets',
+                  'search_transcript',
+                  'get_scene_cuts',
+                  'get_audio_levels',
+                ].map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => runQuery(q)}
+                    className="h-7 px-2 rounded-[var(--r-sm)] bg-[var(--surface-elevated)] hover:bg-[var(--surface-control)] border border-[var(--border)] text-left text-[10px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] truncate cut-transition"
+                  >
+                    {q}()
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        <div className="flex-1 min-h-0 px-3.5 pb-1 flex flex-col">
-          <textarea
-            value={batchJson}
-            onChange={(e) => setBatchJson(e.target.value)}
-            aria-label="JSON-RPC Batch Transaction Payload"
-            spellCheck={false}
-            className="flex-1 p-3.5 bg-[var(--bg)] border border-[var(--line)] rounded-[var(--r-md)] text-xs font-mono text-[var(--text)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] focus:border-transparent resize-none leading-relaxed"
-          />
-        </div>
-
-        <div className="h-9 px-4 flex items-center justify-between text-[11px] font-mono text-[var(--text-dim)] shrink-0">
-          <span>POST /api/rpc · GET /api/mcp/tools</span>
-          <span>Live co-editing synced to GUI timeline</span>
-        </div>
-      </section>
-
-      {/* Right: RPC Response / Audit Log / MCP Schema */}
-      <aside className="w-[440px] shrink-0 bg-[var(--panel)] rounded-[var(--r-lg)] flex flex-col min-h-0 overflow-hidden">
-        <div className="h-10 px-4 flex items-center gap-5 shrink-0">
-          {(
-            [
-              { id: 'output', label: 'RPC Result' },
-              { id: 'log', label: `Audit (${auditLog.length})` },
-              { id: 'mcp', label: `MCP (${MCP_TOOL_MANIFEST.length})` },
-            ] as const
-          ).map((t) => {
-            const active = rightTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setRightTab(t.id)}
-                className={`relative h-full text-xs font-medium whitespace-nowrap flex items-center transition-colors duration-[120ms] ${
-                  active
-                    ? 'text-[var(--text)]'
-                    : 'text-[var(--text-dim)] hover:text-[var(--text)]'
-                }`}
+            <div className="pt-2.5 border-t border-[var(--border)] flex-1 min-h-0 flex flex-col gap-1">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)]">
+                Last RPC Response
+              </div>
+              <pre
+                data-testid="agent-rpc-output"
+                className="flex-1 p-2.5 rounded-[var(--r-sm)] bg-[var(--surface-bg)] border border-[var(--border)] text-[10px] font-mono text-[var(--text-secondary)] whitespace-pre-wrap break-words leading-relaxed m-0 overflow-auto max-h-44"
               >
-                <span>{t.label}</span>
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute bottom-1 inset-x-0 h-0.5 rounded-[var(--r-full)] bg-[var(--accent)]"
-                  />
-                )}
+                {rpcOutput}
+              </pre>
+            </div>
+          </>
+        )}
+
+        {tab === 'batch' && (
+          <div className="flex-1 min-h-0 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setBatchJson(DEFAULT_BATCH_JSON)}
+                  className="h-6 px-2 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cut-transition"
+                >
+                  Valid batch
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBatchJson(ROLLBACK_DEMO_JSON)}
+                  className="h-6 px-2 rounded-[var(--r-sm)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 cut-transition"
+                >
+                  <IconReset size={11} />
+                  <span>Rollback test</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={handleExecuteBatch}
+                className="h-6 px-2.5 rounded-[var(--r-sm)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--on-accent)] text-[11px] font-semibold flex items-center gap-1 cut-transition"
+              >
+                <IconPlay size={11} />
+                <span>{dryRun ? 'Validate' : 'Execute'}</span>
               </button>
-            );
-          })}
-        </div>
-
-        <div className="flex-1 overflow-auto px-3.5 pb-3.5">
-          {rightTab === 'output' && (
-            <pre
-              data-testid="agent-rpc-output"
-              className="p-3.5 rounded-[var(--r-md)] bg-[var(--bg)] border border-[var(--line)] text-[11px] font-mono text-[var(--text)] whitespace-pre-wrap break-words leading-relaxed m-0 min-h-full"
-            >
-              {rpcOutput}
-            </pre>
-          )}
-
-          {rightTab === 'log' && (
-            <div className="space-y-1.5">
-              {auditLog.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="p-2.5 rounded-[var(--r-md)] bg-[var(--raised)] text-[11px] space-y-1"
-                >
-                  <div className="flex items-center justify-between font-mono text-[10px]">
-                    <span className="text-[var(--text-dim)]">
-                      {entry.timestamp} · {entry.actor} · {entry.commandType}
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-[var(--r-sm)] font-medium ${
-                        entry.ok
-                          ? 'bg-[var(--raised-2)] text-[var(--text)]'
-                          : 'bg-[var(--raised-2)] text-[var(--text-dim)]'
-                      }`}
-                    >
-                      {entry.ok ? 'OK' : entry.errorCode ?? 'ERR'}
-                    </span>
-                  </div>
-                  <div className="text-[var(--text)]">{entry.summary}</div>
-                </div>
-              ))}
             </div>
-          )}
 
-          {rightTab === 'mcp' && (
-            <div className="space-y-1.5">
-              {MCP_TOOL_MANIFEST.map((tool) => (
-                <div
-                  key={tool.name}
-                  className="p-2.5 rounded-[var(--r-md)] bg-[var(--raised)] flex flex-col gap-1"
-                >
-                  <div className="flex items-center justify-between font-mono text-[11px]">
-                    <span className="text-[var(--text)] font-medium">{tool.name}</span>
-                    <span className="px-1.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--raised-2)] text-[10px] text-[var(--text-dim)]">
-                      {tool.category}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[var(--text-dim)]">{tool.description}</div>
-                </div>
-              ))}
+            <textarea
+              value={batchJson}
+              onChange={(e) => setBatchJson(e.target.value)}
+              aria-label="JSON-RPC Batch Transaction Payload"
+              spellCheck={false}
+              className="flex-1 p-2.5 bg-[var(--surface-bg)] border border-[var(--border)] rounded-[var(--r-sm)] text-[11px] font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)] resize-none leading-relaxed"
+            />
+            <div className="text-[10px] font-mono text-[var(--text-tertiary)] flex items-center justify-between">
+              <span>POST /api/rpc</span>
+              <span>Atomic rollback on failure</span>
             </div>
-          )}
-        </div>
-      </aside>
-    </main>
+          </div>
+        )}
+
+        {tab === 'output' && (
+          <pre
+            data-testid="agent-rpc-output"
+            className="flex-1 p-3 rounded-[var(--r-sm)] bg-[var(--surface-bg)] border border-[var(--border)] text-[11px] font-mono text-[var(--text-primary)] whitespace-pre-wrap break-words leading-relaxed m-0 overflow-auto"
+          >
+            {rpcOutput}
+          </pre>
+        )}
+
+        {tab === 'audit' && (
+          <div className="space-y-1.5">
+            {auditLog.map((entry) => (
+              <div
+                key={entry.id}
+                className="p-2 rounded-[var(--r-sm)] bg-[var(--surface-elevated)] border border-[var(--border)] text-[11px] space-y-1"
+              >
+                <div className="flex items-center justify-between font-mono text-[10px]">
+                  <span className="text-[var(--text-tertiary)] truncate">
+                    {entry.timestamp} · {entry.actor} · {entry.commandType}
+                  </span>
+                  <span
+                    className={`px-1 py-0.5 rounded-[var(--r-sm)] font-medium ${
+                      entry.ok
+                        ? 'text-[var(--success)] bg-[var(--success)]/12'
+                        : 'text-[var(--danger)] bg-[var(--danger)]/12'
+                    }`}
+                  >
+                    {entry.ok ? 'OK' : entry.errorCode ?? 'ERR'}
+                  </span>
+                </div>
+                <div className="text-[var(--text-primary)] text-[11px]">{entry.summary}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'mcp' && (
+          <div className="space-y-1.5">
+            {MCP_TOOL_MANIFEST.map((tool) => (
+              <div
+                key={tool.name}
+                className="p-2 rounded-[var(--r-sm)] bg-[var(--surface-elevated)] border border-[var(--border)] flex flex-col gap-0.5"
+              >
+                <div className="flex items-center justify-between font-mono text-[11px]">
+                  <span className="text-[var(--text-primary)] font-medium">{tool.name}</span>
+                  <span className="px-1.5 py-0.5 rounded-[var(--r-sm)] bg-[var(--surface-control)] text-[9px] text-[var(--text-tertiary)]">
+                    {tool.category}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[var(--text-secondary)]">{tool.description}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </aside>
   );
 };

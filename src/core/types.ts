@@ -36,7 +36,7 @@ export type AnimatableParam =
   | 'opacity'
   | 'volumeDb';
 
-export type KeymapPreset = 'premiere' | 'capcut';
+export type KeymapPreset = 'premiere' | 'resolve' | 'capcut';
 
 export interface Keyframe {
   id: string;
@@ -138,6 +138,8 @@ export interface Clip {
   textConfig?: TextClipConfig;
   compConfig?: CompClipConfig;
   colorTag?: string;
+  disabled?: boolean;
+  linkedGroupId?: string;
 }
 
 export interface Track {
@@ -171,6 +173,10 @@ export interface MediaAsset {
   waveform?: number[];
   templateId?: string;
   defaultProps?: Record<string, unknown>;
+  codec?: string;
+  proxyReady?: boolean;
+  bin?: string;
+  tags?: string[];
 }
 
 export interface ProjectConfig {
@@ -194,6 +200,8 @@ export interface ProjectState {
   clips: Clip[];
   markers: Marker[];
   assets: MediaAsset[];
+  inFrame?: number;
+  outFrame?: number;
 }
 
 export interface StructuredError {
@@ -290,6 +298,17 @@ export type Command =
       speed?: number;
       reversed?: boolean;
       blendMode?: BlendMode;
+      disabled?: boolean;
+    }
+  | {
+      type: 'set_work_area';
+      inFrame?: number;
+      outFrame?: number;
+    }
+  | {
+      type: 'reorder_track';
+      trackId: string;
+      toIndex: number;
     }
   | {
       type: 'set_transition';

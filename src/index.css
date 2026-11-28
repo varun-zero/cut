@@ -5,40 +5,77 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* ============================================================================
+ * CUT — "Cinegrade Carbon" Theme System (Single Source of Truth)
+ * Warm mineral-carbon surfaces inspired by cinema grading consoles (Baselight,
+ * DaVinci hardware panels, Leica/Braun instrumentation). Zero pure-black void,
+ * zero generic AI blue/purple gradients, zero orange-everywhere clutter.
+ * ============================================================================ */
 :root {
   color-scheme: dark;
 
-  /* True Gray Neutrals (zero blue/purple tint) */
-  --bg: #0B0B0B;
-  --panel: #141414;
-  --lane-alt: #101010;
-  --raised: #1C1C1C;
-  --raised-2: #262626;
-  --line: #2E2E2E;
-  --text: #EDEDED;
-  --text-dim: #8F8F8F;
-  --text-mute: #5A5A5A;
+  /* 4 Layered Mineral-Carbon Surfaces (<3% warm stone tint, <=12% delta) */
+  --surface-bg: #10100F;
+  --surface-panel: #171715;
+  --surface-lane-alt: #141412;
+  --surface-elevated: #1F1E1B;
+  --surface-control: #282723;
+  --surface-control-hover: #32312C;
 
-  /* Single Signal Orange Accent */
-  --accent: #FF5A1F;
-  --accent-hover: #FF7440;
-  --accent-dim: #FF5A1F1F;
-  --on-accent: #0B0B0B;
+  /* 1px Structural Hairline Borders */
+  --border: #2B2A26;
+  --border-strong: #3E3C36;
 
-  /* Desaturated Clip Type Palette (~45% chroma) */
-  --video: #5E7A94;
-  --audio: #5F8A6E;
-  --comp: #A08A6A;
-  --overlay: #8A7F99;
+  /* Ink Scale — WCAG AA verified (>=4.5:1 on --surface-panel #171715) */
+  --text-primary: #ECEAE4;
+  --text-secondary: #ACA89F;
+  --text-tertiary: #8B877E;
+  --text-disabled: #58554F;
 
-  /* Radii */
+  /* Single Calibrated Accent: Anodized Verdigris (Selection / Focus / Primary CTA ONLY) */
+  --accent: #30A496;
+  --accent-hover: #3FB8AA;
+  --accent-tint: rgba(48, 164, 150, 0.14);
+  --accent-border: rgba(48, 164, 150, 0.45);
+  --on-accent: #091311;
+
+  /* Dedicated Functional Colors (Crisp White Playhead — Zero Red/Teal Clash) */
+  --playhead: #EDEDED;
+  --playhead-tint: rgba(237, 237, 237, 0.16);
+  --success: #44A874;
+  --warning: #D89C3C;
+  --danger: #DF524A;
+
+  /* Desaturated Film-Stock Semantic Track & Clip Colors */
+  --clip-video: #4D7394;
+  --clip-audio: #478A6B;
+  --clip-comp: #C28B3E;
+  --clip-text: #BC6C4D;
+  --clip-effect: #9F647B;
+
+  /* 4px Grid Radii */
   --r-sm: 4px;
-  --r-md: 8px;
-  --r-lg: 12px;
+  --r-md: 6px;
+  --r-lg: 8px;
   --r-full: 999px;
 
-  /* Neutral Modal Backdrop */
-  --backdrop: rgba(11, 11, 11, 0.72);
+  /* Modal Backdrop */
+  --backdrop: rgba(10, 10, 9, 0.76);
+
+  /* Compatibility aliases for existing child modules */
+  --bg: var(--surface-bg);
+  --panel: var(--surface-panel);
+  --lane-alt: var(--surface-lane-alt);
+  --raised: var(--surface-elevated);
+  --raised-2: var(--surface-control);
+  --line: var(--border);
+  --text: var(--text-primary);
+  --text-dim: var(--text-secondary);
+  --text-mute: var(--text-tertiary);
+  --video: var(--clip-video);
+  --audio: var(--clip-audio);
+  --comp: var(--clip-comp);
+  --overlay: var(--clip-text);
 }
 
 * {
@@ -52,20 +89,30 @@ body,
   width: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--bg);
-  color: var(--text);
+  background-color: var(--surface-bg);
+  color: var(--text-primary);
   font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.005em;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom 8px rounded scrollbars on transparent track */
+/* Global keyboard focus ring (2px calibrated accent) */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Thin overlay scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -73,15 +120,15 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--raised-2);
+  background: rgba(172, 168, 159, 0.22);
   border-radius: var(--r-full);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--line);
+  background: rgba(172, 168, 159, 0.38);
 }
 
-/* Rounded 4px range sliders with --accent fill & 12px circular --text thumb with 2px --panel ring */
+/* Neutral Range Sliders (never accent-colored by default; accent reserved for focus/selection) */
 input[type="range"] {
   -webkit-appearance: none;
   appearance: none;
@@ -89,10 +136,10 @@ input[type="range"] {
   border-radius: var(--r-full);
   background: linear-gradient(
     to right,
-    var(--accent) 0%,
-    var(--accent) var(--range-pct, 50%),
-    var(--raised-2) var(--range-pct, 50%),
-    var(--raised-2) 100%
+    var(--text-secondary) 0%,
+    var(--text-secondary) var(--range-pct, 50%),
+    var(--surface-control) var(--range-pct, 50%),
+    var(--surface-control) 100%
   );
   outline: none;
   cursor: pointer;
@@ -101,20 +148,20 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: var(--r-full);
-  background: var(--text);
-  border: 2px solid var(--panel);
+  background: var(--text-primary);
+  border: 2px solid var(--surface-panel);
   cursor: pointer;
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: var(--r-full);
-  background: var(--text);
-  border: 2px solid var(--panel);
+  background: var(--text-primary);
+  border: 2px solid var(--surface-panel);
   cursor: pointer;
 }
 
@@ -123,24 +170,89 @@ input[type="range"]:focus-visible {
   outline-offset: 3px;
 }
 
-/* Checkbox accent */
 input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
-/* Clip surface utility classes (25% fill, 55% border, 2px --accent outline on selected) */
+/* Semantic Timeline Clips (layered muted body + crisp 16px header band + 2px accent selection) */
 .cut-clip {
   border-radius: var(--r-sm);
-  background-color: color-mix(in srgb, var(--clip-color) 25%, transparent);
-  border: 1px solid color-mix(in srgb, var(--clip-color) 55%, transparent);
+  background-color: color-mix(in srgb, var(--clip-color) 24%, var(--surface-elevated));
+  border: 1px solid color-mix(in srgb, var(--clip-color) 52%, var(--border));
+  transition: border-color 80ms ease-out, background-color 80ms ease-out, opacity 80ms ease-out;
 }
 
 .cut-clip:hover {
-  background-color: color-mix(in srgb, var(--clip-color) 32%, transparent);
+  background-color: color-mix(in srgb, var(--clip-color) 30%, var(--surface-elevated));
+  border-color: color-mix(in srgb, var(--clip-color) 72%, var(--border-strong));
 }
 
 .cut-clip-selected {
-  background-color: color-mix(in srgb, var(--clip-color) 36%, transparent);
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  background-color: color-mix(in srgb, var(--clip-color) 34%, var(--surface-elevated));
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.cut-clip-disabled {
+  opacity: 0.42;
+  filter: saturate(0.25);
+}
+
+/* Pro-tool immediate transitions (80-120ms ease-out, zero bounce) */
+.cut-transition {
+  transition: background-color 80ms ease-out, border-color 80ms ease-out, color 80ms ease-out, opacity 120ms ease-out;
+}
+
+/* Splitter handles between docked panes */
+.cut-splitter-v {
+  width: 4px;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.cut-splitter-v::after {
+  content: "";
+  position: absolute;
+  inset: 0 1.5px;
+  background: var(--border);
+  transition: background-color 80ms ease-out;
+}
+
+.cut-splitter-v:hover::after,
+.cut-splitter-v[data-dragging="true"]::after {
+  background: var(--accent);
+}
+
+.cut-splitter-h {
+  height: 4px;
+  cursor: row-resize;
+  background: transparent;
+  position: relative;
+  flex-shrink: 0;
+  z-index: 20;
+}
+
+.cut-splitter-h::after {
+  content: "";
+  position: absolute;
+  inset: 1.5px 0;
+  background: var(--border);
+  transition: background-color 80ms ease-out;
+}
+
+.cut-splitter-h:hover::after,
+.cut-splitter-h[data-dragging="true"]::after {
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

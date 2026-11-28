@@ -4,6 +4,7 @@ import type { Clip, ProjectState, SceneNode } from '../core/types';
 
 export interface CompositeOptions {
   showSafeGuides?: boolean;
+  showGrid?: boolean;
   previewScale?: number;
 }
 
@@ -275,6 +276,7 @@ export function renderProjectFrame(
   for (const track of activeTracks) {
     const activeClips = project.clips.filter(
       (c) =>
+        !c.disabled &&
         c.trackId === track.id &&
         frame >= c.startFrame &&
         frame < c.startFrame + c.durationFrames
@@ -426,13 +428,32 @@ export function renderProjectFrame(
     }
   }
 
+  // Optional Rule-of-Thirds & Precision Grid
+  if (options.showGrid) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(236,234,228,0.14)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 3; i++) {
+      const gx = Math.round((width * i) / 3) + 0.5;
+      const gy = Math.round((height * i) / 3) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, height);
+      ctx.moveTo(0, gy);
+      ctx.lineTo(width, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   // Optional Action/Title Safe Guides (hairline broadcast overlay)
   if (options.showSafeGuides) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.strokeStyle = 'rgba(48,164,150,0.45)';
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.strokeRect(width * 0.05, height * 0.05, width * 0.9, height * 0.9);
+    ctx.strokeStyle = 'rgba(236,234,228,0.32)';
     ctx.strokeRect(width * 0.1, height * 0.1, width * 0.8, height * 0.8);
     // Center crosshair
     ctx.setLineDash([]);

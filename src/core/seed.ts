@@ -81,6 +81,10 @@ export const SEED_ASSETS: MediaAsset[] = [
     width: 1920,
     height: 1080,
     fps: 30,
+    codec: 'ProRes 422 HQ',
+    proxyReady: true,
+    bin: 'A-Cam',
+    tags: ['tokyo', 'night', '35mm'],
   },
   {
     id: 'asset_alpine',
@@ -91,6 +95,10 @@ export const SEED_ASSETS: MediaAsset[] = [
     width: 1920,
     height: 1080,
     fps: 30,
+    codec: 'H.265 10-bit',
+    proxyReady: true,
+    bin: 'Aerial',
+    tags: ['aerial', 'blue-hour', 'wide'],
   },
   {
     id: 'asset_desk',
@@ -101,6 +109,10 @@ export const SEED_ASSETS: MediaAsset[] = [
     width: 1920,
     height: 1080,
     fps: 30,
+    codec: 'ProRes 422',
+    proxyReady: true,
+    bin: 'B-Roll',
+    tags: ['macro', 'studio', 'design'],
   },
   {
     id: 'asset_synth',
@@ -111,6 +123,10 @@ export const SEED_ASSETS: MediaAsset[] = [
     width: 1920,
     height: 1080,
     fps: 30,
+    codec: 'ProRes 422',
+    proxyReady: false,
+    bin: 'B-Roll',
+    tags: ['audio', 'hardware', 'cu'],
   },
   {
     id: 'asset_audio_pulse',
@@ -121,6 +137,9 @@ export const SEED_ASSETS: MediaAsset[] = [
     height: 0,
     fps: 30,
     bpm: 120,
+    codec: 'PCM 48kHz',
+    bin: 'Audio',
+    tags: ['score', '120bpm'],
     waveform: generateDeterministicWaveform(96, 7),
   },
   {
@@ -131,6 +150,9 @@ export const SEED_ASSETS: MediaAsset[] = [
     width: 0,
     height: 0,
     fps: 30,
+    codec: 'PCM 48kHz',
+    bin: 'Audio',
+    tags: ['voice', 'narration'],
     waveform: generateDeterministicWaveform(48, 19),
   },
 ];
@@ -299,7 +321,7 @@ export function createSeedProject(): ProjectState {
         id: 'clip_comp_title',
         trackId: 'track_comp',
         kind: 'comp',
-        name: 'KineticTitle (Comp)',
+        name: 'KineticTitle',
         startFrame: 12,
         durationFrames: 120,
         sourceInFrame: 0,
@@ -325,7 +347,7 @@ export function createSeedProject(): ProjectState {
         id: 'clip_comp_lower',
         trackId: 'track_comp',
         kind: 'comp',
-        name: 'LowerThird (Comp)',
+        name: 'LowerThird',
         startFrame: 165,
         durationFrames: 135,
         sourceInFrame: 0,
@@ -451,6 +473,8 @@ export function createSeedProject(): ProjectState {
       { id: 'm_5', frame: 375, label: 'Cut · Alpine', kind: 'scene' },
     ],
     assets: SEED_ASSETS,
+    inFrame: 0,
+    outFrame: 480,
   };
 }
 

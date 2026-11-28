@@ -1,189 +1,115 @@
 import React from 'react';
+import { IconClose, IconSpec } from './Icons';
 
-export const SpecView: React.FC = () => {
+interface SpecViewProps {
+  width?: number;
+  onClose?: () => void;
+}
+
+const CRATE_LAYERS = [
+  { layer: 'App & Surface', crates: 'cut-app · cut-ui · cut-player · cut-server · cut-wasm' },
+  { layer: 'Agent & SDK', crates: 'cut-agent · cut-sdk · cut-bindings (Node N-API / PyO3)' },
+  { layer: 'AI & Comp', crates: 'cut-ai (whisper / ONNX) · cut-comp (Rhai / QuickJS / HTML)' },
+  { layer: 'GPU Engine', crates: 'cut-render (wgpu FP16) · cut-fx (WGSL) · cut-gfx (vello)' },
+  { layer: 'Media & Core', crates: 'cut-media (FFmpeg HW) · cut-audio (cpal) · cut-core (OTIO)' },
+];
+
+const MILESTONES = [
+  { id: 'M1–M2', scope: 'Core timeline model, atomic CommandBus, batch rollback, MCP/RPC' },
+  { id: 'M3–M4', scope: 'wgpu FP16 render graph, WGSL shaders, 3D LUTs, audio mixer & LUFS' },
+  { id: 'M5', scope: 'Programmatic Remotion-style compositions, springs, HTML/SVG layers' },
+  { id: 'M6–M7', scope: 'Native egui NLE, scopes, proxy cache, AI captions/silences/beat grid' },
+  { id: 'M8–M10', scope: 'SDK, Node/Python bindings, WebGPU WASM player, headless server, CI goldens' },
+];
+
+export const SpecView: React.FC<SpecViewProps> = ({ width = 420, onClose }) => {
   return (
-    <main className="flex-1 min-h-0 overflow-y-auto px-2 py-1">
-      <article className="max-w-5xl mx-auto space-y-2 pb-8">
-        {/* Title Panel */}
-        <header className="p-5 bg-[var(--panel)] rounded-[var(--r-lg)] flex items-end justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-[var(--text)]">
-              CUT Architecture Specification
-            </h1>
-            <p className="mt-1 text-xs text-[var(--text-dim)]">
-              Single static binary (&lt;50 MB, &lt;1 s cold start, &lt;200 MB idle RAM) · Rust Cargo workspace · Unified Human GUI + AI Agent Command Layer
-            </p>
-          </div>
-          <span className="px-2.5 py-1 rounded-[var(--r-sm)] bg-[var(--raised)] text-[11px] font-mono text-[var(--text-dim)] shrink-0">
-            ARCHITECTURE.md · AGENTS.md
+    <aside
+      style={{ width }}
+      aria-label="Architecture Specification"
+      className="shrink-0 bg-[var(--surface-panel)] border-l border-[var(--border)] flex flex-col min-h-0 overflow-hidden"
+    >
+      <div className="h-9 px-3 bg-[var(--surface-elevated)] border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <IconSpec size={13} className="text-[var(--accent)] shrink-0" />
+          <span className="text-[12px] font-semibold text-[var(--text-primary)] truncate">
+            Architecture
           </span>
-        </header>
+          <span className="text-[10px] font-mono text-[var(--text-tertiary)] shrink-0">
+            16 crates
+          </span>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Architecture Spec panel"
+            className="w-6 h-6 rounded-[var(--r-sm)] text-[var(--text-secondary)] hover:bg-[var(--surface-control)] hover:text-[var(--text-primary)] flex items-center justify-center cut-transition"
+          >
+            <IconClose size={13} />
+          </button>
+        )}
+      </div>
 
-        {/* 1. UI Selection Justification (2 lines) */}
-        <section className="p-5 bg-[var(--panel)] rounded-[var(--r-lg)] space-y-2.5">
-          <h2 className="text-sm font-semibold text-[var(--text)]">
-            01. UI Toolkit Selection: egui over Slint
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        <section className="p-3 rounded-[var(--r-md)] bg-[var(--surface-elevated)] border border-[var(--border)] space-y-1">
+          <h2 className="text-[12px] font-semibold text-[var(--text-primary)]">
+            CUT Rust Engine + Unified Agent Layer
           </h2>
-          <div className="p-3.5 bg-[var(--raised)] rounded-[var(--r-md)] text-xs text-[var(--text-dim)] leading-relaxed">
-            <code className="text-[var(--text)]">egui</code> is chosen over{' '}
-            <code className="text-[var(--text)]">Slint</code> because its immediate-mode rendering shares the compositor&apos;s{' '}
-            <code className="text-[var(--text)]">wgpu</code> device directly for zero-copy preview texture blitting and 60 fps custom-drawn virtualized timelines with &lt;4 MB binary overhead. Unlike Slint&apos;s retained DSL bridge,{' '}
-            <code className="text-[var(--text)]">egui</code> drives deterministic frame-synchronized scrubbing, bezier curve editors, and live agent co-editing state updates with zero cross-language allocation overhead.
+          <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+            Single static binary (&lt;50 MB, &lt;1 s cold start, 16 Cargo crates,{' '}
+            <code className="font-mono text-[var(--text-primary)]">forbid(unsafe_code)</code>).
+            100% parity between GUI interactions and MCP / JSON-RPC agent calls.
+          </p>
+        </section>
+
+        <section className="space-y-1.5">
+          <h3 className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)]">
+            Workspace Crate Stack (16 Crates)
+          </h3>
+          <div className="border border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--surface-bg)] divide-y divide-[var(--border)]">
+            {CRATE_LAYERS.map((row) => (
+              <div key={row.layer} className="px-2.5 py-2 space-y-0.5">
+                <div className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                  {row.layer}
+                </div>
+                <div className="text-[10px] font-mono text-[var(--text-primary)] leading-snug">
+                  {row.crates}
+                </div>
+              </div>
+            ))}
           </div>
         </section>
 
-        {/* 2. Crate Dependency Graph */}
-        <section className="p-5 bg-[var(--panel)] rounded-[var(--r-lg)] space-y-3">
-          <h2 className="text-sm font-semibold text-[var(--text)]">
-            02. Cargo Workspace Crate Dependency Graph
-          </h2>
-          <div className="p-5 bg-[var(--bg)] border border-[var(--line)] rounded-[var(--r-md)] overflow-x-auto">
-            <svg viewBox="0 0 880 356" className="w-full h-auto max-w-4xl mx-auto">
-              {/* Connectors */}
-              <g stroke="var(--line)" strokeWidth="1.4" fill="none">
-                {/* app -> ui, agent, ai */}
-                <path d="M440 44 L440 68 M170 68 L710 68 M170 68 L170 88 M440 68 L440 88 M710 68 L710 88" />
-                {/* ui, agent, ai -> render, comp */}
-                <path d="M170 128 L170 148 L300 148 L300 168" />
-                <path d="M440 128 L440 148 M300 148 L580 148 L580 168" />
-                <path d="M710 128 L710 148 L580 148" />
-                {/* render, comp -> media, fx, gfx, audio */}
-                <path d="M300 208 L300 222 M145 222 L735 222 M145 222 L145 238 M340 222 L340 238 M540 222 L540 238 M735 222 L735 238" />
-                <path d="M580 208 L580 222" />
-                {/* media, fx, gfx, audio -> core */}
-                <path d="M145 278 L145 294 L735 294 L735 278 M340 278 L340 294 M540 278 L540 294 M440 294 L440 308" />
-              </g>
-              {/* Nodes */}
-              {[
-                { x: 365, y: 10, w: 150, h: 34, label: 'cut-app', sub: 'GUI · CLI · Daemon', primary: true },
-                { x: 95, y: 88, w: 150, h: 40, label: 'cut-ui', sub: 'egui · timeline' },
-                { x: 365, y: 88, w: 150, h: 40, label: 'cut-agent', sub: 'MCP · JSON-RPC' },
-                { x: 635, y: 88, w: 150, h: 40, label: 'cut-ai', sub: 'whisper · ONNX' },
-                { x: 225, y: 168, w: 150, h: 40, label: 'cut-render', sub: 'wgpu · FP16 graph' },
-                { x: 505, y: 168, w: 150, h: 40, label: 'cut-comp', sub: 'Rhai · QuickJS' },
-                { x: 70, y: 238, w: 150, h: 40, label: 'cut-media', sub: 'ffmpeg · HW decode' },
-                { x: 265, y: 238, w: 150, h: 40, label: 'cut-fx', sub: 'WGSL shaders' },
-                { x: 465, y: 238, w: 150, h: 40, label: 'cut-gfx', sub: 'vello · cosmic-text' },
-                { x: 660, y: 238, w: 150, h: 40, label: 'cut-audio', sub: 'cpal · symphonia' },
-                { x: 345, y: 308, w: 190, h: 40, label: 'cut-core', sub: 'model · cmds · OTIO', primary: true },
-              ].map((n) => (
-                <g key={n.label}>
-                  <rect
-                    x={n.x}
-                    y={n.y}
-                    width={n.w}
-                    height={n.h}
-                    rx="8"
-                    fill={n.primary ? 'var(--raised-2)' : 'var(--raised)'}
-                    stroke={n.primary ? 'var(--text-dim)' : 'var(--line)'}
-                    strokeWidth="1.2"
-                  />
-                  <text
-                    x={n.x + n.w / 2}
-                    y={n.y + 16}
-                    textAnchor="middle"
-                    fill="var(--text)"
-                    fontSize="11"
-                    fontFamily="JetBrains Mono, monospace"
-                    fontWeight="600"
-                  >
-                    {n.label}
-                  </text>
-                  <text
-                    x={n.x + n.w / 2}
-                    y={n.y + 30}
-                    textAnchor="middle"
-                    fill="var(--text-dim)"
-                    fontSize="9"
-                    fontFamily="JetBrains Mono, monospace"
-                  >
-                    {n.sub}
-                  </text>
-                </g>
-              ))}
-            </svg>
-          </div>
+        <section className="space-y-1.5">
+          <h3 className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)]">
+            Linear-Light Render Graph
+          </h3>
+          <ol className="p-2.5 rounded-[var(--r-sm)] bg-[var(--surface-bg)] border border-[var(--border)] space-y-1 text-[10px] font-mono text-[var(--text-secondary)] list-decimal list-inside m-0 leading-relaxed">
+            <li>HW Decode (NVENC / VideoToolbox / VAAPI) into GPU texture pool</li>
+            <li>Color Transform: Rec.709 / sRGB / Log → Linear Rgba16Float</li>
+            <li>Programmatic Comp Pass: cut-comp → vello + cosmic-text</li>
+            <li>Hot-reloadable WGSL Effect &amp; Transition DAG + 3D LUTs</li>
+            <li>Tone-map Rec.709 → zero-copy egui viewport blit or HW muxer</li>
+          </ol>
         </section>
 
-        {/* 3. Data Model & Render Graph */}
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          <div className="p-5 bg-[var(--panel)] rounded-[var(--r-lg)] space-y-2.5">
-            <h2 className="text-sm font-semibold text-[var(--text)]">
-              03. Core Data Model (cut-core)
-            </h2>
-            <ul className="space-y-1.5 text-xs text-[var(--text-dim)] font-mono leading-relaxed list-none p-0 m-0">
-              <li>Project: schema_version, config(fps, w, h), assets[], tracks[], clips[], markers[]</li>
-              <li>Clip: start_frame, duration, source_in, speed, transform, effects, keyframes, transitions</li>
-              <li>CommandBus: apply(state, cmd, dry_run) -&gt; Result&lt;Event, StructuredError{`{code, fix_hint}`}&gt;</li>
-              <li>BatchTransaction: structural-sharing clone, atomic commit or full rollback on error</li>
-              <li>Serialization: git-diffable JSON/TOML + OpenTimelineIO (.otio) interchange</li>
-            </ul>
-          </div>
-
-          <div className="p-5 bg-[var(--panel)] rounded-[var(--r-lg)] space-y-2.5">
-            <h2 className="text-sm font-semibold text-[var(--text)]">
-              04. Linear-Light Render Graph (cut-render)
-            </h2>
-            <ol className="space-y-1.5 text-xs text-[var(--text-dim)] font-mono leading-relaxed list-decimal list-inside p-0 m-0">
-              <li>HW Decode (NVENC / VideoToolbox / VAAPI / AMF) into bounded GPU texture pool</li>
-              <li>Input Color Transform: Rec.709 / sRGB / Log -&gt; Linear Rgba16Float</li>
-              <li>Programmatic Comp Pass: cut-comp (frame, props, config) -&gt; vello + cosmic-text</li>
-              <li>Effect &amp; Transition DAG: hot-reloadable WGSL passes (3D LUT, blur, chroma, transitions)</li>
-              <li>Tone-map Rec.709 -&gt; zero-copy egui viewport blit or HW video muxer</li>
-            </ol>
+        <section className="space-y-1.5">
+          <h3 className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-tertiary)]">
+            Milestone Verification (M1–M10)
+          </h3>
+          <div className="border border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--surface-bg)] divide-y divide-[var(--border)]">
+            {MILESTONES.map((m) => (
+              <div key={m.id} className="px-2.5 py-2 flex items-start gap-2.5 text-[11px]">
+                <span className="font-mono text-[10px] text-[var(--success)] w-12 shrink-0 pt-0.5">
+                  {m.id}
+                </span>
+                <span className="text-[var(--text-secondary)] leading-snug">{m.scope}</span>
+              </div>
+            ))}
           </div>
         </section>
-
-        {/* 4. Milestone Delivery Matrix */}
-        <section className="p-5 bg-[var(--panel)] rounded-[var(--r-lg)] space-y-3">
-          <h2 className="text-sm font-semibold text-[var(--text)]">
-            05. Milestone Delivery &amp; Parity Matrix
-          </h2>
-          <div className="border border-[var(--line)] rounded-[var(--r-md)] bg-[var(--bg)] overflow-hidden">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-[var(--line)] bg-[var(--raised)] text-[var(--text-dim)] font-mono">
-                  <th className="py-2.5 px-3 font-medium">Milestone</th>
-                  <th className="py-2.5 px-3 font-medium">Scope</th>
-                  <th className="py-2.5 px-3 font-medium">Live Studio Coverage</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--line)]/60 text-[var(--text-dim)]">
-                <tr>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text)]">M1 · Architecture</td>
-                  <td className="py-2.5 px-3">Crate graph, data model, render graph, egui vs Slint</td>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text)]">ARCHITECTURE.md + rust/ workspace</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text)]">M2 · Core + Agent</td>
-                  <td className="py-2.5 px-3">Timeline model, atomic commands, batch rollback, MCP/RPC</td>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text-dim)]">/api/rpc + Agent Console + unit tests</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text)]">M3 · Compositor</td>
-                  <td className="py-2.5 px-3">Multi-track blend, FX, transitions, keyframe curves</td>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text-dim)]">Canvas compositor + Graph Editor</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text)]">M4 · Audio Engine</td>
-                  <td className="py-2.5 px-3">Mixer, EQ, ducking, waveforms, beat detection, LUFS</td>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text-dim)]">Web Audio synth + stereo LUFS meter</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text)]">M5 · Compositions</td>
-                  <td className="py-2.5 px-3">Sequence, Series, Loop, Freeze, interpolate, spring, JSON props</td>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text-dim)]">Code Studio + live sandbox + batch</td>
-                </tr>
-                <tr>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text)]">M6 · GUI &amp; Export</td>
-                  <td className="py-2.5 px-3">Layered dark NLE, Ctrl+K palette, Premiere/CapCut keys, FFmpeg</td>
-                  <td className="py-2.5 px-3 font-mono text-[var(--text-dim)]">Full NLE + WebM/FFmpeg MP4/OTIO</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </article>
-    </main>
+      </div>
+    </aside>
   );
 };
