@@ -53,6 +53,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install FFmpeg CLI
+        run: brew install ffmpeg
       - name: Build workspace (--no-default-features)
         run: cargo build --workspace --no-default-features
       - name: Test workspace (--no-default-features)
@@ -67,6 +69,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install FFmpeg CLI
+        run: choco install ffmpeg -y --no-progress
       - name: Build workspace (--no-default-features)
         run: cargo build --workspace --no-default-features
       - name: Test workspace (--no-default-features)

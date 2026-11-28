@@ -890,19 +890,25 @@ mod tests {
 
         let shared = Arc::new(RwLock::new(reg));
         std::fs::write(&shader_file, &base_wgsl).unwrap();
+
+        let v2 = format!("// custom transition v2\n{base_wgsl}");
+        std::fs::write(&shader_file, &v2).unwrap();
+        {
+            let mut guard = shared.write().unwrap();
+            let rev = guard
+                .reload_shader_source("custom_wipe", &v2)
+                .expect("valid reload should swap");
+            assert!(rev >= 2);
+        }
+
+        // Attach the watcher only after the last-good v2 shader is in place, so an event from an
+        // earlier write cannot race with the final "kept last good" assertion below.
         let watcher = TransitionHotReloadWatcher::watch_shader_file(
             Arc::clone(&shared),
             "custom_wipe",
             &shader_file,
         )
         .expect("watcher should attach");
-
-        let v2 = format!("// custom transition v2\n{base_wgsl}");
-        std::fs::write(&shader_file, &v2).unwrap();
-        let rev = watcher
-            .reload_from_disk("custom_wipe", &shader_file)
-            .expect("valid reload should swap");
-        assert!(rev >= 2);
 
         let broken = "@fragment fn fs_transition() -> @location(0) vec4<f32> {\n    let bad: f32 = vec2<f32>(1.0, 2.0);\n    return vec4<f32>(bad);\n}\n";
         std::fs::write(&shader_file, broken).unwrap();
