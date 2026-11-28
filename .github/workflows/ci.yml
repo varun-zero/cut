@@ -7,7 +7,7 @@ on:
 jobs:
   linux:
     name: Linux (fmt, clippy, test, deny, full GPU/FFmpeg)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     env:
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
       LIBGL_ALWAYS_SOFTWARE: "1"
@@ -27,9 +27,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          arguments: --manifest-path rust/Cargo.toml check
+      - name: Install cargo-deny
+        run: |
+          curl -sSL https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.2/cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C "$HOME/.cargo/bin" --strip-components=1 cargo-deny-0.22.2-x86_64-unknown-linux-musl/cargo-deny
+      - name: cargo deny check
+        run: cargo deny --manifest-path Cargo.toml check
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Clippy (-D warnings, default features)
@@ -71,7 +74,7 @@ jobs:
 
   bench:
     name: Linux Release Benchmarks (regression threshold)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     env:
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
       LIBGL_ALWAYS_SOFTWARE: "1"

@@ -719,25 +719,38 @@ fn symphonia_decodes_wav_mp3_flac_aac_ogg_and_opus_to_48k() {
     let wav_src = std::env::temp_dir().join(format!("cut_m4_src_{pid}.wav"));
     write_wav_file(&wav_src, &orig, AudioExportFormat::Wav16).unwrap();
 
-    let formats: &[(&str, &[&str])] = &[
-        ("wav", &["-c:a", "pcm_s16le"]),
-        ("mp3", &["-c:a", "libmp3lame", "-b:a", "192k"]),
-        ("flac", &["-c:a", "flac"]),
-        ("m4a", &["-c:a", "aac", "-b:a", "192k"]),
-        ("ogg", &["-c:a", "libvorbis", "-q:a", "5"]),
-        ("opus", &["-c:a", "libopus", "-ar", "48000", "-b:a", "128k"]),
-    ];
+    // Deterministic committed fixtures: 1 s, 1000 Hz stereo tone at 44.1 kHz.
+    // No external ffmpeg binary is needed, so this test is platform-independent.
+    let mut sources: Vec<(String, Vec<u8>)> = Vec::new();
+    sources.push(("wav".to_string(), std::fs::read(&wav_src).unwrap()));
+    for (ext, bytes) in [
+        (
+            "mp3",
+            include_bytes!("../tests/fixtures/tone_1k_44k1_stereo_1s.mp3").as_slice(),
+        ),
+        (
+            "flac",
+            include_bytes!("../tests/fixtures/tone_1k_44k1_stereo_1s.flac").as_slice(),
+        ),
+        (
+            "m4a",
+            include_bytes!("../tests/fixtures/tone_1k_44k1_stereo_1s.m4a").as_slice(),
+        ),
+        (
+            "ogg",
+            include_bytes!("../tests/fixtures/tone_1k_44k1_stereo_1s.ogg").as_slice(),
+        ),
+        (
+            "opus",
+            include_bytes!("../tests/fixtures/tone_1k_44k1_stereo_1s.opus").as_slice(),
+        ),
+    ] {
+        sources.push((ext.to_string(), bytes.to_vec()));
+    }
 
-    for (ext, codec_args) in formats {
+    for (ext, bytes) in &sources {
         let out_path = std::env::temp_dir().join(format!("cut_m4_fmt_{pid}.{ext}"));
-        let status = std::process::Command::new("ffmpeg")
-            .args(["-y", "-loglevel", "error", "-i"])
-            .arg(&wav_src)
-            .args(*codec_args)
-            .arg(&out_path)
-            .status()
-            .expect("ffmpeg must be available in test environment");
-        assert!(status.success(), "ffmpeg failed encoding .{ext}");
+        std::fs::write(&out_path, bytes).unwrap();
 
         let decoded = AudioDecoder::decode_file_to_48k(&out_path)
             .unwrap_or_else(|e| panic!("symphonia failed to decode .{ext}: {e}"));
