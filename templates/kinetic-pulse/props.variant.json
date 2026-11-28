@@ -1,0 +1,29 @@
+{
+  "brandName": "NORTHSTAR QUANTUM",
+  "productName": "HORIZON CORE v2",
+  "tagline": "Autonomous Tensor Mesh · Sub-Millisecond",
+  "subtitle": "Deterministic Tensor Routing · 30 FPS Real-Time Telemetry",
+  "url": "northstarquantum.io",
+  "accentColor": "#3B82F6",
+  "highlightColor": "#F59E0B",
+  "bgColor": "#0E0E0D",
+  "surfaceColor": "#181816",
+  "borderColor": "#2C2B27",
+  "primaryInk": "#F2F0EA",
+  "secondaryInk": "#9F9B92",
+  "kpis": [
+    { "label": "P99 LATENCY", "value": 4.2, "decimals": 1, "unit": " ms", "delta": "-81%" },
+    { "label": "THROUGHPUT", "value": 312800, "decimals": 0, "unit": " req/s", "delta": "+7.8×" },
+    { "label": "AVAILABILITY", "value": 99.99, "decimals": 2, "unit": "%", "delta": "SLA LOCKED" }
+  ],
+  "chartData": [
+    { "label": "Q-01", "value": 38.0 },
+    { "label": "Q-02", "value": 49.5 },
+    { "label": "Q-03", "value": 62.1 },
+    { "label": "Q-04", "value": 59.4 },
+    { "label": "Q-05", "value": 76.2 },
+    { "label": "Q-06", "value": 84.0 },
+    { "label": "Q-07", "value": 97.6 },
+    { "label": "Q-08", "value": 91.2 }
+  ]
+}

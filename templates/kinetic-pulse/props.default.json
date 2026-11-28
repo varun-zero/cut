@@ -1,0 +1,29 @@
+{
+  "brandName": "KINETIC LABS",
+  "productName": "PULSE ENGINE v4",
+  "tagline": "Deterministic Compute · Zero Overhead",
+  "subtitle": "Deterministic GPU Compute · 30 FPS Real-Time Telemetry",
+  "url": "kineticlabs.dev",
+  "accentColor": "#30A496",
+  "highlightColor": "#E0A443",
+  "bgColor": "#0E0E0D",
+  "surfaceColor": "#181816",
+  "borderColor": "#2C2B27",
+  "primaryInk": "#F2F0EA",
+  "secondaryInk": "#9F9B92",
+  "kpis": [
+    { "label": "P99 LATENCY", "value": 12.9, "decimals": 1, "unit": " ms", "delta": "-64%" },
+    { "label": "THROUGHPUT", "value": 148400, "decimals": 0, "unit": " req/s", "delta": "+4.2×" },
+    { "label": "AVAILABILITY", "value": 99.94, "decimals": 2, "unit": "%", "delta": "SLA LOCKED" }
+  ],
+  "chartData": [
+    { "label": "T-01", "value": 42.5 },
+    { "label": "T-02", "value": 58.0 },
+    { "label": "T-03", "value": 51.2 },
+    { "label": "T-04", "value": 67.8 },
+    { "label": "T-05", "value": 74.3 },
+    { "label": "T-06", "value": 81.6 },
+    { "label": "T-07", "value": 94.8 },
+    { "label": "T-08", "value": 88.4 }
+  ]
+}

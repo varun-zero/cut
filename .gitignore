@@ -8,3 +8,6 @@ coverage/
 !.env.example
 rust/target/
 rust/milestone1_demo*.mp4
+
+out/
+

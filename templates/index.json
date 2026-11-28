@@ -156,6 +156,18 @@
       "fps": 30,
       "duration_in_frames": 120,
       "description": "Animated KPI counter deck with spring-driven values and progress bars."
+    },
+    {
+      "id": "kinetic-pulse",
+      "name": "Kinetic Pulse",
+      "category": "Marketing",
+      "composition_id": "KineticPulse",
+      "entry_path": "src/index.tsx",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "duration_in_frames": 600,
+      "description": "20-second 5-scene product launch motion graphics benchmark for KINETIC LABS (PULSE ENGINE v4)."
     }
   ]
 }
