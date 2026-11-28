@@ -71,7 +71,7 @@ pub struct VisualLintReport {
 fn mean_luma_norm(frame: &FrameBuffer) -> f64 {
     let total = (frame.width as usize * frame.height as usize).max(1) as f64;
     let mut sum = 0.0;
-    for px in frame.rgba.chunks_exact(4) {
+    for px in frame.rgba.as_chunks::<4>().0 {
         sum += (0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]))
             / 255.0;
     }
@@ -84,8 +84,14 @@ fn mean_abs_diff_norm(a: &FrameBuffer, b: &FrameBuffer) -> f64 {
         return 0.0;
     }
     let mut sum = 0.0;
-    let mut count = 0.0;
-    for (pa, pb) in a.rgba.chunks_exact(4).zip(b.rgba.chunks_exact(4)) {
+    let mut count: f64 = 0.0;
+    for (pa, pb) in a
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba.as_chunks::<4>().0.iter())
+    {
         let da = (f64::from(pa[0]) - f64::from(pb[0])).abs()
             + (f64::from(pa[1]) - f64::from(pb[1])).abs()
             + (f64::from(pa[2]) - f64::from(pb[2])).abs();
@@ -180,7 +186,12 @@ pub fn lint_timeline_visuals(
     // 3. Caption overflow checks
     let max_chars = config.max_caption_chars_per_line.max(1);
     for cue in &timeline.captions {
-        let longest_line = cue.text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+        let longest_line = cue
+            .text
+            .lines()
+            .map(|l| l.chars().count())
+            .max()
+            .unwrap_or(0);
         if longest_line > max_chars {
             diagnostics.push(TimelineLintDiagnostic {
                 kind: VisualLintKind::CaptionOverflow,

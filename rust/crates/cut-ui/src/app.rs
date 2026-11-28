@@ -7,11 +7,11 @@ use crate::keymap::{KeyAction, Keymap, KeymapPreset};
 use crate::palette::CommandPalette;
 use crate::panels::PanelStates;
 use crate::preview::PreviewState;
-use crate::timeline_view::{TimelineTool, TimelineViewState};
 use crate::theme::{
     accent_action_button, apply_cut_theme, floating_panel_frame, root_canvas_frame, tab_button,
     ACCENT, GUTTER_F32, LINE, PANEL, RAISED, TEXT, TEXT_DIM,
 };
+use crate::timeline_view::{TimelineTool, TimelineViewState};
 use crate::workspace::{DockZone, PanelId, WorkspaceLayout, WorkspacePreset};
 use cut_core::{
     ClipColorLabel, CoEditEventKind, CoEditSubscription, Command, EditActor, SharedProjectSession,
@@ -145,9 +145,7 @@ impl CutEditorApp {
                             Some(format!("{agent_id}: {command_name} — {summary}"));
                     }
                 }
-                CoEditEventKind::BatchExecuted {
-                    command_count, ..
-                } => {
+                CoEditEventKind::BatchExecuted { command_count, .. } => {
                     self.last_timeline_revision = ev.timeline_revision;
                     if let EditActor::Agent { agent_id } = ev.actor {
                         self.last_agent_event =
@@ -225,7 +223,11 @@ impl CutEditorApp {
                 self.timeline_view.active_tool = TimelineTool::TrackSelectForward;
             }
             KeyAction::SplitAtPlayhead => {
-                if let Some(cid) = self.timeline_view.primary_selected_clip().map(ToOwned::to_owned) {
+                if let Some(cid) = self
+                    .timeline_view
+                    .primary_selected_clip()
+                    .map(ToOwned::to_owned)
+                {
                     let _ = self.session.execute_as(
                         EditActor::Human,
                         &Command::SplitClip {
@@ -239,7 +241,11 @@ impl CutEditorApp {
             }
             KeyAction::DeleteClip | KeyAction::RippleDeleteClip => {
                 let ripple = action == KeyAction::RippleDeleteClip;
-                if let Some(cid) = self.timeline_view.primary_selected_clip().map(ToOwned::to_owned) {
+                if let Some(cid) = self
+                    .timeline_view
+                    .primary_selected_clip()
+                    .map(ToOwned::to_owned)
+                {
                     if self
                         .session
                         .execute_as(
@@ -261,8 +267,10 @@ impl CutEditorApp {
                 self.panels.source_in_frame = self.panels.source_playhead;
             }
             KeyAction::MarkOut => {
-                self.panels.source_out_frame =
-                    self.panels.source_playhead.max(self.panels.source_in_frame + 2);
+                self.panels.source_out_frame = self
+                    .panels
+                    .source_playhead
+                    .max(self.panels.source_in_frame + 2);
             }
             KeyAction::InsertEdit | KeyAction::OverwriteEdit => {
                 let asset_id = self
@@ -348,7 +356,8 @@ impl CutEditorApp {
                 self.palette.toggle();
             }
             KeyAction::OpenExportDialog => {
-                self.workspace.dock_panel(PanelId::ExportQueue, DockZone::Right);
+                self.workspace
+                    .dock_panel(PanelId::ExportQueue, DockZone::Right);
             }
             KeyAction::SaveSnapshot => {
                 if let Some(ref mut mgr) = self.autosave {
@@ -362,7 +371,9 @@ impl CutEditorApp {
                         }
                     }
                 } else {
-                    let _ = self.session.create_checkpoint(self.panels.snapshot_label.clone());
+                    let _ = self
+                        .session
+                        .create_checkpoint(self.panels.snapshot_label.clone());
                 }
             }
             KeyAction::ToggleBeforeAfterSplit => {
@@ -378,7 +389,11 @@ impl CutEditorApp {
                     KeyAction::SwitchAngle3 => 2,
                     _ => 3,
                 };
-                if let Some(cid) = self.timeline_view.primary_selected_clip().map(ToOwned::to_owned) {
+                if let Some(cid) = self
+                    .timeline_view
+                    .primary_selected_clip()
+                    .map(ToOwned::to_owned)
+                {
                     let _ = self.session.execute_as(
                         EditActor::Human,
                         &Command::SwitchMulticamAngle {
@@ -428,11 +443,8 @@ impl CutEditorApp {
             || self.preview.last_rendered_revision != revision
             || self.preview.last_rendered_frame.is_none()
         {
-            let fb = PreviewState::synthesize_preview_frame(
-                timeline,
-                frame_idx,
-                self.preview.quality,
-            );
+            let fb =
+                PreviewState::synthesize_preview_frame(timeline, frame_idx, self.preview.quality);
             self.preview.last_rendered_frame = Some(fb);
             self.preview.last_rendered_index = Some(frame_idx);
             self.preview.last_rendered_revision = revision;
@@ -452,9 +464,10 @@ impl CutEditorApp {
         let frame_idx = self.timeline_view.playhead_frame;
         self.ensure_preview_frame(&timeline, frame_idx, rev);
         let tex_id = preloaded_tex.or_else(|| {
-            self.preview.last_rendered_frame.clone().map(|fb| {
-                self.preview.upload_rgba_fallback(ctx, &fb)
-            })
+            self.preview
+                .last_rendered_frame
+                .clone()
+                .map(|fb| self.preview.upload_rgba_fallback(ctx, &fb))
         });
 
         // Keyboard shortcuts (Ctrl+K always works; other bindings fire when not typing in a text field)
@@ -857,10 +870,7 @@ impl CutEditorApp {
                             let selected = idx == self.palette.selected_index;
                             let row_frame = egui::Frame::new()
                                 .fill(if selected { RAISED } else { PANEL })
-                                .stroke(Stroke::new(
-                                    1.0,
-                                    if selected { ACCENT } else { LINE },
-                                ))
+                                .stroke(Stroke::new(1.0_f32, if selected { ACCENT } else { LINE }))
                                 .corner_radius(CornerRadius::same(6));
                             row_frame.show(ui, |ui| {
                                 ui.horizontal(|ui| {
@@ -893,11 +903,8 @@ impl CutEditorApp {
                             } else {
                                 self.palette.args_json.as_str()
                             };
-                            let val: Value =
-                                serde_json::from_str(raw).unwrap_or_else(|_| Value::Null);
-                            let _ =
-                                self.palette
-                                    .dispatch_command(&self.session, cmd_name, val);
+                            let val: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
+                            let _ = self.palette.dispatch_command(&self.session, cmd_name, val);
                         }
                     }
                     if let Some(ref status) = self.palette.last_status {
@@ -919,7 +926,7 @@ impl eframe::App for CutEditorApp {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         self.shutdown_cleanly();
     }
 }

@@ -272,7 +272,8 @@ pub trait DistributedWorker: Send + Sync {
     fn adapter_kind(&self) -> DistributedAdapterKind;
     fn worker_id(&self) -> &str;
     fn build_invocation(&self, chunk: &ChunkSpec) -> WorkerInvocationSpec;
-    fn execute_chunk(&self, chunk: &ChunkSpec) -> Result<ChunkRenderResult, DistributedWorkerError>;
+    fn execute_chunk(&self, chunk: &ChunkSpec)
+        -> Result<ChunkRenderResult, DistributedWorkerError>;
 }
 
 /// Computes a deterministic SHA-256 digest over a chunk's ordered frames.
@@ -300,11 +301,7 @@ pub fn hmac_sha256_bytes(key: &[u8], data: &[u8]) -> [u8; 32] {
 
     let mut ipad = [0x36u8; 64];
     let mut opad = [0x5cu8; 64];
-    for ((ip, op), &bk) in ipad
-        .iter_mut()
-        .zip(opad.iter_mut())
-        .zip(block_key.iter())
-    {
+    for ((ip, op), &bk) in ipad.iter_mut().zip(opad.iter_mut()).zip(block_key.iter()) {
         *ip ^= bk;
         *op ^= bk;
     }
@@ -392,13 +389,12 @@ pub fn estimate_distributed_cost(
         total_frames.div_ceil(chunk_size) as usize
     };
     let parallel = config.max_parallel_chunks.max(1);
-    let ms_per_frame = if config.estimated_ms_per_frame.is_finite()
-        && config.estimated_ms_per_frame > 0.0
-    {
-        config.estimated_ms_per_frame
-    } else {
-        35.0
-    };
+    let ms_per_frame =
+        if config.estimated_ms_per_frame.is_finite() && config.estimated_ms_per_frame > 0.0 {
+            config.estimated_ms_per_frame
+        } else {
+            35.0
+        };
     let cold_start_secs = match config.adapter {
         DistributedAdapterKind::Docker => 1.5,
         DistributedAdapterKind::AwsLambda => 0.8,
@@ -566,7 +562,10 @@ impl DistributedWorker for LocalInProcessWorker {
         }
     }
 
-    fn execute_chunk(&self, chunk: &ChunkSpec) -> Result<ChunkRenderResult, DistributedWorkerError> {
+    fn execute_chunk(
+        &self,
+        chunk: &ChunkSpec,
+    ) -> Result<ChunkRenderResult, DistributedWorkerError> {
         let started = Instant::now();
         let cfg_override = VideoConfig {
             id: chunk.composition_id.clone(),
@@ -707,7 +706,10 @@ impl DistributedWorker for DockerWorkerAdapter {
         }
     }
 
-    fn execute_chunk(&self, chunk: &ChunkSpec) -> Result<ChunkRenderResult, DistributedWorkerError> {
+    fn execute_chunk(
+        &self,
+        chunk: &ChunkSpec,
+    ) -> Result<ChunkRenderResult, DistributedWorkerError> {
         let spec = self.build_invocation(chunk);
         Err(DistributedWorkerError::Fatal(format!(
             "Docker daemon dispatch requires a live container runtime for '{}' (command: {} {}). Use LocalInProcessWorker or inject a transport runner.",
@@ -819,7 +821,10 @@ impl DistributedWorker for AwsLambdaWorkerAdapter {
         headers.insert("Content-Type".to_string(), "application/json".to_string());
         headers.insert("X-Amz-Date".to_string(), self.amz_date.clone());
         headers.insert("X-Amz-Content-Sha256".to_string(), payload_hash);
-        headers.insert("X-Amz-Invocation-Type".to_string(), "RequestResponse".to_string());
+        headers.insert(
+            "X-Amz-Invocation-Type".to_string(),
+            "RequestResponse".to_string(),
+        );
         headers.insert("Authorization".to_string(), auth);
 
         WorkerInvocationSpec {
@@ -834,7 +839,10 @@ impl DistributedWorker for AwsLambdaWorkerAdapter {
         }
     }
 
-    fn execute_chunk(&self, chunk: &ChunkSpec) -> Result<ChunkRenderResult, DistributedWorkerError> {
+    fn execute_chunk(
+        &self,
+        chunk: &ChunkSpec,
+    ) -> Result<ChunkRenderResult, DistributedWorkerError> {
         let spec = self.build_invocation(chunk);
         Err(DistributedWorkerError::Fatal(format!(
             "AWS Lambda remote HTTP execution requires network credentials for '{}' ({}).",
@@ -857,17 +865,16 @@ pub struct CloudRunWorkerAdapter {
 impl CloudRunWorkerAdapter {
     #[must_use]
     pub fn from_config(config: &DistributedRenderConfig) -> Self {
-        let service_url = if config.target.starts_with("http://")
-            || config.target.starts_with("https://")
-        {
-            config.target.clone()
-        } else {
-            format!(
-                "https://{}-{}.a.run.app/v1/render-chunk",
-                config.target.replace(['/', ':'], "-"),
-                config.region
-            )
-        };
+        let service_url =
+            if config.target.starts_with("http://") || config.target.starts_with("https://") {
+                config.target.clone()
+            } else {
+                format!(
+                    "https://{}-{}.a.run.app/v1/render-chunk",
+                    config.target.replace(['/', ':'], "-"),
+                    config.region
+                )
+            };
         Self {
             service_url,
             region: config.region.clone(),
@@ -914,7 +921,10 @@ impl DistributedWorker for CloudRunWorkerAdapter {
         }
     }
 
-    fn execute_chunk(&self, chunk: &ChunkSpec) -> Result<ChunkRenderResult, DistributedWorkerError> {
+    fn execute_chunk(
+        &self,
+        chunk: &ChunkSpec,
+    ) -> Result<ChunkRenderResult, DistributedWorkerError> {
         let spec = self.build_invocation(chunk);
         Err(DistributedWorkerError::Fatal(format!(
             "Cloud Run remote execution requires network access to '{}'.",
@@ -989,7 +999,10 @@ impl DistributedWorker for VercelSandboxWorkerAdapter {
         }
     }
 
-    fn execute_chunk(&self, chunk: &ChunkSpec) -> Result<ChunkRenderResult, DistributedWorkerError> {
+    fn execute_chunk(
+        &self,
+        chunk: &ChunkSpec,
+    ) -> Result<ChunkRenderResult, DistributedWorkerError> {
         let spec = self.build_invocation(chunk);
         Err(DistributedWorkerError::Fatal(format!(
             "Vercel Sandbox remote execution requires network credentials for '{}'.",
@@ -1020,9 +1033,8 @@ pub fn plan_distributed_render(
         cfg.total_frames = composition.duration_in_frames.max(1);
     }
     let props_str = serde_json::to_string(&composition.props).unwrap_or_default();
-    cfg.scene_fingerprint = sha256_hex(
-        format!("{}:{}:{}", project.fingerprint, composition.id, props_str).as_bytes(),
-    );
+    cfg.scene_fingerprint =
+        sha256_hex(format!("{}:{}:{}", project.fingerprint, composition.id, props_str).as_bytes());
 
     let frames = cfg.resolved_frames()?;
     let chunks = partition_frames_into_chunks(
@@ -1138,8 +1150,7 @@ where
     let total_frames = frames.len() as u64;
     let (out_w, out_h) = cfg.output_dimensions();
     let expected_rgba_len = (out_w as usize) * (out_h as usize) * 4;
-    let cost_estimate =
-        estimate_distributed_cost(total_frames, out_w, out_h, &options.distributed);
+    let cost_estimate = estimate_distributed_cost(total_frames, out_w, out_h, &options.distributed);
 
     if let Some(cancel) = options.cancel {
         if cancel.load(Ordering::Relaxed) {
@@ -1208,17 +1219,16 @@ where
                         let done_c = completed_chunks.fetch_add(1, Ordering::SeqCst) + 1;
                         let done_f = completed_frames.fetch_add(count_frames, Ordering::SeqCst)
                             + count_frames;
-                        progress_log
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .push(DistributedProgress {
+                        progress_log.lock().unwrap_or_else(|e| e.into_inner()).push(
+                            DistributedProgress {
                                 chunks_completed: done_c,
                                 total_chunks,
                                 frames_completed: done_f as u64,
                                 total_frames,
                                 last_chunk_index: idx,
                                 last_chunk_attempts: attempts,
-                            });
+                            },
+                        );
                     }
                     Err(e) => {
                         let mut err = first_error.lock().unwrap_or_else(|e| e.into_inner());
@@ -1232,10 +1242,7 @@ where
         }
     });
 
-    for ev in progress_log
-        .into_inner()
-        .unwrap_or_else(|e| e.into_inner())
-    {
+    for ev in progress_log.into_inner().unwrap_or_else(|e| e.into_inner()) {
         on_progress(ev);
     }
 

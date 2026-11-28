@@ -79,7 +79,8 @@ pub trait MusicGenProvider: Send + Sync {
 /// Pluggable trait for caption/subtitle translation backends.
 pub trait CaptionTranslateProvider: Send + Sync {
     fn provider_name(&self) -> &str;
-    fn translate_captions(&self, req: &CaptionTranslateRequest) -> Result<Vec<CaptionCue>, AiError>;
+    fn translate_captions(&self, req: &CaptionTranslateRequest)
+        -> Result<Vec<CaptionCue>, AiError>;
 }
 
 /// Deterministic offline provider implementing all 5 generative/translation provider traits
@@ -136,10 +137,7 @@ impl VideoGenProvider for DeterministicLocalProvider {
     }
 
     fn generate_video(&self, req: &VideoGenRequest) -> Result<Vec<FrameBuffer>, AiError> {
-        if req.prompt.trim().is_empty()
-            || req.width == 0
-            || req.height == 0
-            || req.num_frames == 0
+        if req.prompt.trim().is_empty() || req.width == 0 || req.height == 0 || req.num_frames == 0
         {
             return Err(AiError::InvalidInput(
                 "VideoGenRequest requires non-empty prompt, positive dimensions, and num_frames > 0."
@@ -221,7 +219,10 @@ impl CaptionTranslateProvider for DeterministicLocalProvider {
         "deterministic_local"
     }
 
-    fn translate_captions(&self, req: &CaptionTranslateRequest) -> Result<Vec<CaptionCue>, AiError> {
+    fn translate_captions(
+        &self,
+        req: &CaptionTranslateRequest,
+    ) -> Result<Vec<CaptionCue>, AiError> {
         let lang = req.target_language.trim();
         if lang.is_empty() {
             return Err(AiError::InvalidInput(

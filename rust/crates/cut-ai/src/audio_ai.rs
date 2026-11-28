@@ -96,7 +96,8 @@ pub fn separate_stems(input: &AudioBuffer) -> Result<SeparatedStems, AiError> {
 
                 // Smooth frequency band priors.
                 let bass_prior = smooth_step(240.0, 140.0, freq);
-                let vocal_band = smooth_step(180.0, 320.0, freq) * smooth_step(5200.0, 3800.0, freq);
+                let vocal_band =
+                    smooth_step(180.0, 320.0, freq) * smooth_step(5200.0, 3800.0, freq);
 
                 // Center-channel coherence boosts vocals for stereo mixes.
                 let center_ratio = if num_channels >= 2 {
@@ -111,8 +112,8 @@ pub fn separate_stems(input: &AudioBuffer) -> Result<SeparatedStems, AiError> {
 
                 // Positive spectral flux boosts percussive/drum mask.
                 let flux = (cur_mag[k] - prev_mag[k]).max(0.0);
-                let drum_prior = (flux / (cur_mag[k] + 1e-5)).clamp(0.0, 1.0)
-                    * smooth_step(60.0, 140.0, freq);
+                let drum_prior =
+                    (flux / (cur_mag[k] + 1e-5)).clamp(0.0, 1.0) * smooth_step(60.0, 140.0, freq);
 
                 let w_bass = bass_prior;
                 let w_drum = drum_prior * (1.0 - 0.5 * bass_prior);

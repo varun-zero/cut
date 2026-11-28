@@ -1,7 +1,9 @@
 //! Batch rendering data loaders (CSV, JSON, HTTP) and deterministic render queue.
 
 use crate::cache::{sha256_hex, RenderCache};
-use crate::streaming::{stream_encode_frames, StreamEncodeConfig, StreamEncodeReport, StreamProgress};
+use crate::streaming::{
+    stream_encode_frames, StreamEncodeConfig, StreamEncodeReport, StreamProgress,
+};
 use crate::MediaError;
 use cut_audio::AudioBuffer;
 use serde::{Deserialize, Serialize};
@@ -24,7 +26,9 @@ pub fn parse_csv_rows(csv: &str) -> Result<Vec<Value>, MediaError> {
     }
     let headers = &records[0];
     if headers.is_empty() || headers.iter().all(|(h, _)| h.trim().is_empty()) {
-        return Err(MediaError::Batch("CSV header row contains no column names.".into()));
+        return Err(MediaError::Batch(
+            "CSV header row contains no column names.".into(),
+        ));
     }
 
     let mut rows = Vec::with_capacity(records.len().saturating_sub(1));
@@ -122,7 +126,9 @@ fn parse_rfc4180_records(csv: &str) -> Result<Vec<Vec<(String, bool)>>, MediaErr
     }
 
     if in_quotes {
-        return Err(MediaError::Batch("Unterminated quoted field in CSV input.".into()));
+        return Err(MediaError::Batch(
+            "Unterminated quoted field in CSV input.".into(),
+        ));
     }
     if !field.is_empty() || !current_row.is_empty() {
         current_row.push((field, was_quoted));
@@ -206,7 +212,9 @@ fn http_get_plain(url: &str) -> Result<String, MediaError> {
     stream.read_to_end(&mut response)?;
     let text = String::from_utf8_lossy(&response);
     let Some((head, body)) = text.split_once("\r\n\r\n") else {
-        return Err(MediaError::Batch("Malformed HTTP response from batch source.".into()));
+        return Err(MediaError::Batch(
+            "Malformed HTTP response from batch source.".into(),
+        ));
     };
     let status_line = head.lines().next().unwrap_or("");
     if !status_line.contains(" 200 ") {
@@ -285,7 +293,9 @@ where
     P: FnMut(BatchRowProgress),
 {
     if spec.rows.is_empty() {
-        return Err(MediaError::Batch("Batch render queue has zero rows.".into()));
+        return Err(MediaError::Batch(
+            "Batch render queue has zero rows.".into(),
+        ));
     }
     std::fs::create_dir_all(spec.output_dir)?;
 

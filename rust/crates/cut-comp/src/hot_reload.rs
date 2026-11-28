@@ -62,7 +62,9 @@ impl CompositionHotReloader {
 
         watcher
             .watch(&root_dir, RecursiveMode::Recursive)
-            .map_err(|e| CompError::HotReload(format!("Failed to watch '{}': {e}", root_dir.display())))?;
+            .map_err(|e| {
+                CompError::HotReload(format!("Failed to watch '{}': {e}", root_dir.display()))
+            })?;
 
         Ok(Self {
             root_dir,

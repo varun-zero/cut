@@ -112,11 +112,7 @@ impl VideoExportCodec {
     pub fn is_audio_only(self) -> bool {
         matches!(
             self,
-            Self::AudioWav
-                | Self::AudioMp3
-                | Self::AudioAac
-                | Self::AudioFlac
-                | Self::AudioOpus
+            Self::AudioWav | Self::AudioMp3 | Self::AudioAac | Self::AudioFlac | Self::AudioOpus
         )
     }
 
@@ -519,14 +515,14 @@ pub fn format_ffmetadata_chapters(chapters: &[ChapterMarker]) -> String {
 pub fn parse_bitrate_bps(raw: &str) -> Result<u64, MediaError> {
     let s = raw.trim().to_ascii_lowercase();
     if let Some(num) = s.strip_suffix('m') {
-        let val = num.parse::<f64>().map_err(|_| {
-            MediaError::UnsupportedFormat(format!("Invalid bitrate '{raw}'."))
-        })?;
+        let val = num
+            .parse::<f64>()
+            .map_err(|_| MediaError::UnsupportedFormat(format!("Invalid bitrate '{raw}'.")))?;
         Ok((val * 1_000_000.0).round().max(1000.0) as u64)
     } else if let Some(num) = s.strip_suffix('k') {
-        let val = num.parse::<f64>().map_err(|_| {
-            MediaError::UnsupportedFormat(format!("Invalid bitrate '{raw}'."))
-        })?;
+        let val = num
+            .parse::<f64>()
+            .map_err(|_| MediaError::UnsupportedFormat(format!("Invalid bitrate '{raw}'.")))?;
         Ok((val * 1_000.0).round().max(1000.0) as u64)
     } else {
         s.parse::<u64>()
@@ -591,16 +587,16 @@ pub fn encode_tiff_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>,
     }
 
     let entries: [(u16, u16, u32, u32); 10] = [
-        (256, 4, 1, width),         // ImageWidth (LONG)
-        (257, 4, 1, height),        // ImageLength (LONG)
-        (258, 3, 4, bps_offset),    // BitsPerSample (4x SHORT)
-        (259, 3, 1, 1),             // Compression = None
-        (262, 3, 1, 2),             // PhotometricInterpretation = RGB
-        (273, 4, 1, pixel_offset),  // StripOffsets
-        (277, 3, 1, 4),             // SamplesPerPixel = 4 (RGBA)
-        (278, 4, 1, height),        // RowsPerStrip
-        (279, 4, 1, pixel_len),     // StripByteCounts
-        (338, 3, 1, 2),             // ExtraSamples = Unassociated Alpha
+        (256, 4, 1, width),        // ImageWidth (LONG)
+        (257, 4, 1, height),       // ImageLength (LONG)
+        (258, 3, 4, bps_offset),   // BitsPerSample (4x SHORT)
+        (259, 3, 1, 1),            // Compression = None
+        (262, 3, 1, 2),            // PhotometricInterpretation = RGB
+        (273, 4, 1, pixel_offset), // StripOffsets
+        (277, 3, 1, 4),            // SamplesPerPixel = 4 (RGBA)
+        (278, 4, 1, height),       // RowsPerStrip
+        (279, 4, 1, pixel_len),    // StripByteCounts
+        (338, 3, 1, 2),            // ExtraSamples = Unassociated Alpha
     ];
 
     out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
@@ -669,7 +665,12 @@ pub fn encode_exr_rgba(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, 
     swc.extend_from_slice(&0.0f32.to_le_bytes());
     swc.extend_from_slice(&0.0f32.to_le_bytes());
     write_attr(&mut out, "screenWindowCenter", "v2f", &swc);
-    write_attr(&mut out, "screenWindowWidth", "float", &1.0f32.to_le_bytes());
+    write_attr(
+        &mut out,
+        "screenWindowWidth",
+        "float",
+        &1.0f32.to_le_bytes(),
+    );
     out.push(0); // end of header
 
     let row_channel_bytes = (width as usize) * 4;
@@ -788,13 +789,7 @@ pub fn encode_apng_animation(
 
 /// Scales an RGBA8 buffer deterministically using bilinear resampling when `scale != 1.0`.
 #[must_use]
-pub fn scale_rgba_bilinear(
-    src_w: u32,
-    src_h: u32,
-    rgba: &[u8],
-    dst_w: u32,
-    dst_h: u32,
-) -> Vec<u8> {
+pub fn scale_rgba_bilinear(src_w: u32, src_h: u32, rgba: &[u8], dst_w: u32, dst_h: u32) -> Vec<u8> {
     if src_w == dst_w && src_h == dst_h {
         return rgba.to_vec();
     }

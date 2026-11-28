@@ -16,6 +16,7 @@ use egui::{
     Color32, CornerRadius, Frame, Margin, Painter, Pos2, Rect, Response, Sense, Shadow, Shape,
     Stroke, Ui, Vec2, Visuals,
 };
+use std::sync::LazyLock;
 
 /// Neutral grayscale tokens.
 pub const BG: Color32 = Color32::from_rgb(0x0B, 0x0B, 0x0B);
@@ -30,7 +31,8 @@ pub const TEXT_MUTE: Color32 = Color32::from_rgb(0x5A, 0x5A, 0x5A);
 /// Single signal-orange accent tokens.
 pub const ACCENT: Color32 = Color32::from_rgb(0xFF, 0x5A, 0x1F);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0xFF, 0x74, 0x40);
-pub const ACCENT_DIM: Color32 = Color32::from_rgba_unmultiplied(0xFF, 0x5A, 0x1F, 0x1F);
+pub static ACCENT_DIM: LazyLock<Color32> =
+    LazyLock::new(|| Color32::from_rgba_unmultiplied(0xFF, 0x5A, 0x1F, 0x1F));
 pub const ON_ACCENT: Color32 = Color32::from_rgb(0x0B, 0x0B, 0x0B);
 
 /// Muted clip-type base colors.
@@ -89,12 +91,12 @@ pub fn cut_visuals() -> Visuals {
 
     v.window_corner_radius = CornerRadius::same(PANEL_RADIUS);
     v.menu_corner_radius = CornerRadius::same(CONTROL_RADIUS);
-    v.window_stroke = Stroke::new(1.0, LINE);
+    v.window_stroke = Stroke::new(1.0_f32, LINE);
     v.window_shadow = Shadow::NONE;
     v.popup_shadow = Shadow::NONE;
 
-    v.selection.bg_fill = ACCENT_DIM;
-    v.selection.stroke = Stroke::new(1.5, ACCENT);
+    v.selection.bg_fill = *ACCENT_DIM;
+    v.selection.stroke = Stroke::new(1.5_f32, ACCENT);
     v.hyperlink_color = ACCENT;
     v.warn_fg_color = ACCENT;
     v.error_fg_color = ACCENT;
@@ -103,36 +105,36 @@ pub fn cut_visuals() -> Visuals {
     // Noninteractive widgets
     v.widgets.noninteractive.bg_fill = PANEL;
     v.widgets.noninteractive.weak_bg_fill = PANEL;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_DIM);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, LINE);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT_DIM);
     v.widgets.noninteractive.corner_radius = CornerRadius::same(CONTROL_RADIUS);
 
     // Inactive controls
     v.widgets.inactive.bg_fill = RAISED;
     v.widgets.inactive.weak_bg_fill = RAISED;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, LINE);
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, LINE);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.inactive.corner_radius = CornerRadius::same(CONTROL_RADIUS);
 
     // Hovered controls
     v.widgets.hovered.bg_fill = RAISED_2;
     v.widgets.hovered.weak_bg_fill = RAISED_2;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, TEXT_DIM);
-    v.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, TEXT_DIM);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.hovered.corner_radius = CornerRadius::same(CONTROL_RADIUS);
 
     // Active controls
     v.widgets.active.bg_fill = RAISED_2;
     v.widgets.active.weak_bg_fill = RAISED_2;
-    v.widgets.active.bg_stroke = Stroke::new(1.5, ACCENT);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.active.bg_stroke = Stroke::new(1.5_f32, ACCENT);
+    v.widgets.active.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.active.corner_radius = CornerRadius::same(CONTROL_RADIUS);
 
     // Open popups/combos
     v.widgets.open.bg_fill = RAISED_2;
     v.widgets.open.weak_bg_fill = RAISED_2;
-    v.widgets.open.bg_stroke = Stroke::new(1.0, ACCENT);
-    v.widgets.open.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    v.widgets.open.fg_stroke = Stroke::new(1.0_f32, TEXT);
     v.widgets.open.corner_radius = CornerRadius::same(CONTROL_RADIUS);
 
     v
@@ -151,18 +153,16 @@ pub fn apply_cut_theme(ctx: &egui::Context) {
 }
 
 /// Standard rounded floating panel frame (`12px` radius, `8px` inner margin, `#141414` fill, `1px #2E2E2E` border, zero shadow).
-#[must_use]
 pub fn floating_panel_frame() -> Frame {
     Frame::new()
         .fill(PANEL)
-        .stroke(Stroke::new(1.0, LINE))
+        .stroke(Stroke::new(1.0_f32, LINE))
         .corner_radius(CornerRadius::same(PANEL_RADIUS))
         .inner_margin(Margin::same(GUTTER_PX))
         .shadow(Shadow::NONE)
 }
 
 /// Outer canvas container frame (`#0B0B0B` fill, `8px` outer padding, zero shadow).
-#[must_use]
 pub fn root_canvas_frame() -> Frame {
     Frame::new()
         .fill(BG)
@@ -185,7 +185,7 @@ pub fn accent_action_button(ui: &mut Ui, label: &str) -> Response {
         painter.rect_stroke(
             rect.expand(1.5),
             CornerRadius::same(CONTROL_RADIUS),
-            Stroke::new(1.5, ACCENT),
+            Stroke::new(1.5_f32, ACCENT),
             egui::StrokeKind::Outside,
         );
     }
@@ -222,22 +222,20 @@ pub fn tab_button(ui: &mut Ui, label: &str, active: bool) -> Response {
     if active {
         let y = rect.bottom() - 1.5;
         painter.line_segment(
-            [Pos2::new(rect.left() + 6.0, y), Pos2::new(rect.right() - 6.0, y)],
-            Stroke::new(2.0, ACCENT),
+            [
+                Pos2::new(rect.left() + 6.0, y),
+                Pos2::new(rect.right() - 6.0, y),
+            ],
+            Stroke::new(2.0_f32, ACCENT),
         );
     }
     resp
 }
 
 /// Renders a custom horizontal slider with circular thumb and `#FF5A1F` active fill.
-pub fn accent_slider(
-    ui: &mut Ui,
-    value: &mut f64,
-    min: f64,
-    max: f64,
-    width: f32,
-) -> Response {
-    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(width.max(48.0), 20.0), Sense::click_and_drag());
+pub fn accent_slider(ui: &mut Ui, value: &mut f64, min: f64, max: f64, width: f32) -> Response {
+    let (rect, mut resp) =
+        ui.allocate_exact_size(Vec2::new(width.max(48.0), 20.0), Sense::click_and_drag());
     let span = (max - min).max(1e-9);
     if resp.clicked() || resp.dragged() {
         if let Some(pointer) = resp.interact_pointer_pos() {
@@ -248,9 +246,15 @@ pub fn accent_slider(
     }
     let norm = ((*value - min) / span).clamp(0.0, 1.0) as f32;
     let cy = rect.center().y;
-    let rail = Rect::from_min_max(Pos2::new(rect.left(), cy - 2.0), Pos2::new(rect.right(), cy + 2.0));
+    let rail = Rect::from_min_max(
+        Pos2::new(rect.left(), cy - 2.0),
+        Pos2::new(rect.right(), cy + 2.0),
+    );
     let fill_x = rect.left() + rect.width() * norm;
-    let active_rail = Rect::from_min_max(Pos2::new(rect.left(), cy - 2.0), Pos2::new(fill_x, cy + 2.0));
+    let active_rail = Rect::from_min_max(
+        Pos2::new(rect.left(), cy - 2.0),
+        Pos2::new(fill_x, cy + 2.0),
+    );
     let painter = ui.painter();
     painter.rect_filled(rail, CornerRadius::same(2), RAISED_2);
     painter.rect_filled(active_rail, CornerRadius::same(2), ACCENT);
@@ -259,7 +263,14 @@ pub fn accent_slider(
     painter.circle_stroke(
         thumb_center,
         6.0,
-        Stroke::new(1.5, if resp.hovered() || resp.dragged() { ACCENT } else { LINE }),
+        Stroke::new(
+            1.5_f32,
+            if resp.hovered() || resp.dragged() {
+                ACCENT
+            } else {
+                LINE
+            },
+        ),
     );
     resp
 }
@@ -278,7 +289,7 @@ pub fn paint_level_meter(painter: &Painter, rect: Rect, normalized_level: f32) {
     painter.rect_stroke(
         rect,
         CornerRadius::same(3),
-        Stroke::new(1.0, LINE),
+        Stroke::new(1.0_f32, LINE),
         egui::StrokeKind::Inside,
     );
 }
@@ -298,9 +309,9 @@ pub fn paint_rounded_diamond(painter: &Painter, center: Pos2, radius: f32, selec
         Pos2::new(center.x - r + chamfer, center.y - chamfer),
     ];
     let stroke = if selected {
-        Stroke::new(1.5, ACCENT)
+        Stroke::new(1.5_f32, ACCENT)
     } else {
-        Stroke::new(1.0, BG)
+        Stroke::new(1.0_f32, BG)
     };
     painter.add(Shape::convex_polygon(pts, TEXT, stroke));
 }
@@ -324,7 +335,10 @@ pub fn paint_playhead_pill(
         ON_ACCENT,
     );
     painter.line_segment(
-        [Pos2::new(x, pill_rect.bottom()), Pos2::new(x, timeline_bottom)],
-        Stroke::new(1.5, ACCENT),
+        [
+            Pos2::new(x, pill_rect.bottom()),
+            Pos2::new(x, timeline_bottom),
+        ],
+        Stroke::new(1.5_f32, ACCENT),
     );
 }

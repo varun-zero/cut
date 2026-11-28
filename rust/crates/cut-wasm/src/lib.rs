@@ -17,7 +17,7 @@ pub mod wasm_api;
 mod tests;
 
 pub use compositor::{
-    render_timeline_frame_rgba, WebGpuLayerUniform, WasmRenderedFrame, WEBGPU_COMPOSITOR_WGSL,
+    render_timeline_frame_rgba, WasmRenderedFrame, WebGpuLayerUniform, WEBGPU_COMPOSITOR_WGSL,
 };
 pub use muxer::{
     parse_mp4_top_level_boxes, Mp4BoxSummary, MuxerError, WebCodecsAudioCodec,

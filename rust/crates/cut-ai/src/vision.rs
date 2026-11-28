@@ -52,10 +52,8 @@ fn sample_rgba_bilinear(frame: &FrameBuffer, x: f64, y: f64) -> [u8; 4] {
 
     let mut out = [0u8; 4];
     for (c, slot) in out.iter_mut().enumerate() {
-        let top =
-            f64::from(frame.rgba[i00 + c]) * (1.0 - tx) + f64::from(frame.rgba[i10 + c]) * tx;
-        let bot =
-            f64::from(frame.rgba[i01 + c]) * (1.0 - tx) + f64::from(frame.rgba[i11 + c]) * tx;
+        let top = f64::from(frame.rgba[i00 + c]) * (1.0 - tx) + f64::from(frame.rgba[i10 + c]) * tx;
+        let bot = f64::from(frame.rgba[i01 + c]) * (1.0 - tx) + f64::from(frame.rgba[i11 + c]) * tx;
         let val = top * (1.0 - ty) + bot * ty;
         *slot = val.round().clamp(0.0, 255.0) as u8;
     }
@@ -73,9 +71,9 @@ fn patch_ncc(
     cy: i32,
     radius: i32,
 ) -> f64 {
-    let mut sum_a = 0.0;
-    let mut sum_b = 0.0;
-    let mut count = 0.0;
+    let mut sum_a: f64 = 0.0;
+    let mut sum_b: f64 = 0.0;
+    let mut count: f64 = 0.0;
     for dy in -radius..=radius {
         for dx in -radius..=radius {
             sum_a += luma_at(prev, px + dx, py + dy);
@@ -371,8 +369,8 @@ pub fn estimate_frame_translation(
 
     for dy in -sr..=sr {
         for dx in -sr..=sr {
-            let mut sad = 0.0;
-            let mut count = 0.0;
+            let mut sad: f64 = 0.0;
+            let mut count: f64 = 0.0;
             let mut y = sr;
             while y < h - sr {
                 let mut x = sr;
@@ -529,12 +527,14 @@ pub fn detect_focal_point(frame: &FrameBuffer, frame_index: u64) -> Result<Focal
     let mut sum_y = 0.0;
     for y in 1..(h - 1).max(1) {
         for x in 1..(w - 1).max(1) {
-            let gx = -luma_at(frame, x - 1, y - 1) - 2.0 * luma_at(frame, x - 1, y)
+            let gx = -luma_at(frame, x - 1, y - 1)
+                - 2.0 * luma_at(frame, x - 1, y)
                 - luma_at(frame, x - 1, y + 1)
                 + luma_at(frame, x + 1, y - 1)
                 + 2.0 * luma_at(frame, x + 1, y)
                 + luma_at(frame, x + 1, y + 1);
-            let gy = -luma_at(frame, x - 1, y - 1) - 2.0 * luma_at(frame, x, y - 1)
+            let gy = -luma_at(frame, x - 1, y - 1)
+                - 2.0 * luma_at(frame, x, y - 1)
                 - luma_at(frame, x + 1, y - 1)
                 + luma_at(frame, x - 1, y + 1)
                 + 2.0 * luma_at(frame, x, y + 1)
@@ -650,12 +650,13 @@ fn rgb_histogram_64(frame: &FrameBuffer) -> ([f64; 64], f64) {
     let mut bins = [0.0f64; 64];
     let mut luma_sum = 0.0f64;
     let total = (frame.width as usize * frame.height as usize).max(1) as f64;
-    for px in frame.rgba.chunks_exact(4) {
+    for px in frame.rgba.as_chunks::<4>().0 {
         let r = (px[0] >> 6) as usize;
         let g = (px[1] >> 6) as usize;
         let b = (px[2] >> 6) as usize;
         bins[(r << 4) | (g << 2) | b] += 1.0;
-        luma_sum += 0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]);
+        luma_sum +=
+            0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]);
     }
     for bin in &mut bins {
         *bin /= total;
@@ -829,7 +830,11 @@ fn lanczos3_kernel(x: f64) -> f64 {
 
 /// Upscales an RGBA `FrameBuffer` by `factor` (`2` or `4`) using separable Lanczos-3 resampling
 /// plus optional unsharp-mask edge enhancement (`sharpen` in `[0.0, 1.0]`).
-pub fn upscale_rgba(frame: &FrameBuffer, factor: u32, sharpen: f32) -> Result<FrameBuffer, AiError> {
+pub fn upscale_rgba(
+    frame: &FrameBuffer,
+    factor: u32,
+    sharpen: f32,
+) -> Result<FrameBuffer, AiError> {
     validate_frame(frame)?;
     if factor != 2 && factor != 4 {
         return Err(AiError::InvalidInput(format!(
@@ -915,7 +920,8 @@ pub fn upscale_rgba(frame: &FrameBuffer, factor: u32, sharpen: f32) -> Result<Fr
                     + f32::from(scaled[rt + c]))
                     * 0.25;
                 let detail = center - blur;
-                sharpened[idx + c] = (center + detail * sharp * 0.75).round().clamp(0.0, 255.0) as u8;
+                sharpened[idx + c] =
+                    (center + detail * sharp * 0.75).round().clamp(0.0, 255.0) as u8;
             }
         }
     }

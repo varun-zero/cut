@@ -2,13 +2,13 @@ use crate::app::CutEditorApp;
 use crate::autosave::{AutosaveError, AutosaveManager};
 use crate::keymap::{KeyAction, KeyChord, Keymap, KeymapPreset};
 use crate::palette::CommandPalette;
+use crate::studio::{CutStudioApp, StudioRightTab};
 use crate::theme::{
     clip_base_color, clip_border_color, clip_fill_color, clip_waveform_color, cut_visuals,
     floating_panel_frame, ACCENT, ACCENT_DIM, ACCENT_HOVER, BG, CLIP_AUDIO, CLIP_COMP,
     CLIP_OVERLAY, CLIP_RADIUS, CLIP_VIDEO, CONTROL_RADIUS, GUTTER_PX, LINE, ON_ACCENT, PANEL,
     PANEL_RADIUS, RAISED, RAISED_2, TEXT, TEXT_DIM, TEXT_MUTE,
 };
-use crate::studio::{CutStudioApp, StudioRightTab};
 use crate::workspace::{DockZone, PanelId, WorkspaceLayout, WorkspacePreset};
 use cut_agent::{handle_rpc_on_session, PermissionPolicy, RpcRequest};
 use cut_core::{Command, EditActor, SharedProjectSession, Timeline, TrackKind};
@@ -62,7 +62,10 @@ fn ui_headless_egui_layout_theme_tokens_and_all_panels() {
     assert_eq!(TEXT_MUTE, Color32::from_rgb(0x5A, 0x5A, 0x5A));
     assert_eq!(ACCENT, Color32::from_rgb(0xFF, 0x5A, 0x1F));
     assert_eq!(ACCENT_HOVER, Color32::from_rgb(0xFF, 0x74, 0x40));
-    assert_eq!(ACCENT_DIM, Color32::from_rgba_unmultiplied(0xFF, 0x5A, 0x1F, 0x1F));
+    assert_eq!(
+        *ACCENT_DIM,
+        Color32::from_rgba_unmultiplied(0xFF, 0x5A, 0x1F, 0x1F)
+    );
     assert_eq!(ON_ACCENT, Color32::from_rgb(0x0B, 0x0B, 0x0B));
     assert_eq!(CLIP_VIDEO, Color32::from_rgb(0x5E, 0x7A, 0x94));
     assert_eq!(CLIP_AUDIO, Color32::from_rgb(0x5F, 0x8A, 0x6E));
@@ -74,8 +77,14 @@ fn ui_headless_egui_layout_theme_tokens_and_all_panels() {
     assert_eq!(CLIP_RADIUS, 4);
 
     assert_eq!(clip_fill_color(clip_base_color(TrackKind::Video)).a(), 64);
-    assert_eq!(clip_border_color(clip_base_color(TrackKind::Audio)).a(), 140);
-    assert_eq!(clip_waveform_color(clip_base_color(TrackKind::Audio)).a(), 179);
+    assert_eq!(
+        clip_border_color(clip_base_color(TrackKind::Audio)).a(),
+        140
+    );
+    assert_eq!(
+        clip_waveform_color(clip_base_color(TrackKind::Audio)).a(),
+        179
+    );
 
     let visuals = cut_visuals();
     assert_eq!(visuals.panel_fill, BG);
@@ -93,7 +102,10 @@ fn ui_headless_egui_layout_theme_tokens_and_all_panels() {
         visuals.widgets.active.bg_stroke.color,
         visuals.selection.stroke.color,
     ] {
-        assert!(!(c.b() > c.r().saturating_add(20) && c.r() > 80), "purple chrome forbidden: {c:?}");
+        assert!(
+            !(c.b() > c.r().saturating_add(20) && c.r() > 80),
+            "purple chrome forbidden: {c:?}"
+        );
     }
     let frame = floating_panel_frame();
     assert_eq!(frame.shadow, Shadow::NONE);
@@ -106,8 +118,14 @@ fn ui_headless_egui_layout_theme_tokens_and_all_panels() {
     layout.toggle_collapse(PanelId::MediaBin);
     assert!(layout.panels[&PanelId::MediaBin].collapsed);
     layout.detach_panel(PanelId::ColorScopes, 1, true);
-    assert_eq!(layout.panels[&PanelId::ColorScopes].zone, DockZone::Detached);
-    assert_eq!(layout.panels[&PanelId::ColorScopes].detached.monitor_index, 1);
+    assert_eq!(
+        layout.panels[&PanelId::ColorScopes].zone,
+        DockZone::Detached
+    );
+    assert_eq!(
+        layout.panels[&PanelId::ColorScopes].detached.monitor_index,
+        1
+    );
     assert!(layout.load_custom_workspace("my_cut_desk"));
     assert!((layout.left_panel_width - 310.0).abs() < 0.01);
     assert_eq!(layout.panels[&PanelId::ColorScopes].zone, DockZone::Right);
@@ -134,13 +152,19 @@ fn ui_headless_egui_layout_theme_tokens_and_all_panels() {
     ] {
         app.set_workspace_preset(preset);
         let raw = RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+            screen_rect: Some(Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
+            )),
             ..RawInput::default()
         };
         let out = ctx.run(raw, |egui_ctx| {
             app.render_ui(egui_ctx);
         });
-        assert!(!out.shapes.is_empty(), "headless egui pass must produce tessellatable shapes for {preset:?}");
+        assert!(
+            !out.shapes.is_empty(),
+            "headless egui pass must produce tessellatable shapes for {preset:?}"
+        );
     }
     assert!(app.preview.last_rendered_frame.is_some());
 }
@@ -173,7 +197,11 @@ fn ui_command_palette_exposes_all_commands_and_dispatches_via_core() {
         )
         .expect("palette add_track should succeed");
     assert!(!add_res.is_empty());
-    assert!(session.timeline_snapshot().tracks.iter().any(|t| t.name == "Overlay GFX"));
+    assert!(session
+        .timeline_snapshot()
+        .tracks
+        .iter()
+        .any(|t| t.name == "Overlay GFX"));
 
     let clip_id = session.timeline_snapshot().clips[0].id.clone();
     palette
@@ -199,12 +227,30 @@ fn ui_keymap_presets_premiere_capcut_resolve_and_rebinding() {
     let resolve = Keymap::from_preset(KeymapPreset::Resolve);
 
     // Distinct NLE preset bindings match Premiere, CapCut, and Resolve conventions.
-    assert_eq!(premiere.resolve(&KeyChord::plain("V")), Some(KeyAction::ToolSelect));
-    assert_eq!(premiere.resolve(&KeyChord::plain("C")), Some(KeyAction::ToolRazor));
-    assert_eq!(capcut.resolve(&KeyChord::plain("A")), Some(KeyAction::ToolSelect));
-    assert_eq!(capcut.resolve(&KeyChord::plain("B")), Some(KeyAction::ToolRazor));
-    assert_eq!(resolve.resolve(&KeyChord::plain("F9")), Some(KeyAction::InsertEdit));
-    assert_eq!(resolve.resolve(&KeyChord::plain("F10")), Some(KeyAction::OverwriteEdit));
+    assert_eq!(
+        premiere.resolve(&KeyChord::plain("V")),
+        Some(KeyAction::ToolSelect)
+    );
+    assert_eq!(
+        premiere.resolve(&KeyChord::plain("C")),
+        Some(KeyAction::ToolRazor)
+    );
+    assert_eq!(
+        capcut.resolve(&KeyChord::plain("A")),
+        Some(KeyAction::ToolSelect)
+    );
+    assert_eq!(
+        capcut.resolve(&KeyChord::plain("B")),
+        Some(KeyAction::ToolRazor)
+    );
+    assert_eq!(
+        resolve.resolve(&KeyChord::plain("F9")),
+        Some(KeyAction::InsertEdit)
+    );
+    assert_eq!(
+        resolve.resolve(&KeyChord::plain("F10")),
+        Some(KeyAction::OverwriteEdit)
+    );
 
     // Ctrl+K opens Command Palette in every preset.
     for km in [&premiere, &capcut, &resolve] {
@@ -218,7 +264,10 @@ fn ui_keymap_presets_premiere_capcut_resolve_and_rebinding() {
     let mut custom = premiere.clone();
     let displaced = custom.rebind(KeyAction::ToolRazor, KeyChord::plain("V"));
     assert_eq!(displaced, Some(KeyAction::ToolSelect));
-    assert_eq!(custom.resolve(&KeyChord::plain("V")), Some(KeyAction::ToolRazor));
+    assert_eq!(
+        custom.resolve(&KeyChord::plain("V")),
+        Some(KeyAction::ToolRazor)
+    );
 
     let serialized = serde_json::to_string(&custom).expect("serialize keymap");
     let roundtrip: Keymap = serde_json::from_str(&serialized).expect("deserialize keymap");
@@ -244,10 +293,7 @@ fn ui_autosave_crash_recovery_and_snapshot_restore() {
     session_a
         .execute_as(
             EditActor::Human,
-            &Command::SplitClip {
-                clip_id,
-                frame: 30,
-            },
+            &Command::SplitClip { clip_id, frame: 30 },
             false,
             None,
         )
@@ -273,11 +319,16 @@ fn ui_autosave_crash_recovery_and_snapshot_restore() {
     // 4. Named snapshot restore + path traversal rejection.
     let listed = mgr.list_snapshots().expect("list snapshots");
     assert_eq!(listed.len(), 1);
-    let restored = mgr.restore_snapshot(&snap.id).expect("restore named snapshot");
+    let restored = mgr
+        .restore_snapshot(&snap.id)
+        .expect("restore named snapshot");
     assert_eq!(restored.clips.len(), 1);
 
     let traversal = mgr.restore_snapshot("../autosave.prev");
-    assert!(matches!(traversal, Err(AutosaveError::InvalidSnapshotId(_))));
+    assert!(matches!(
+        traversal,
+        Err(AutosaveError::InvalidSnapshotId(_))
+    ));
 
     // 5. Clean shutdown removes lockfile so next startup reports no crash.
     mgr.end_session_cleanly().expect("clean shutdown");
@@ -305,17 +356,23 @@ fn ui_coedit_event_bus_human_and_agent_roundtrip() {
         }),
     };
     let agent_resp = handle_rpc_on_session(&session, "opencode-agent", &policy, agent_req);
-    assert!(agent_resp.error.is_none(), "agent MCP edit failed: {:?}", agent_resp.error);
+    assert!(
+        agent_resp.error.is_none(),
+        "agent MCP edit failed: {:?}",
+        agent_resp.error
+    );
 
     // GUI drains the co-edit event bus and immediately observes the agent's mutation + summary.
     let synced = app.sync_coedit_events();
     assert!(synced >= 1);
-    assert_eq!(app.session.timeline_snapshot().track_height_px("track_v1"), 96);
-    assert!(
-        app.last_agent_event
-            .as_deref()
-            .is_some_and(|s| s.contains("opencode-agent") && s.contains("set_track_height"))
+    assert_eq!(
+        app.session.timeline_snapshot().track_height_px("track_v1"),
+        96
     );
+    assert!(app
+        .last_agent_event
+        .as_deref()
+        .is_some_and(|s| s.contains("opencode-agent") && s.contains("set_track_height")));
 
     let cursor_before_human = session.events().latest_seq();
 
@@ -347,8 +404,14 @@ fn ui_coedit_event_bus_human_and_agent_roundtrip() {
         .unwrap_or_default();
     assert!(
         events.iter().any(|ev| {
-            ev.get("actor").and_then(|a| a.get("kind")).and_then(|k| k.as_str()) == Some("human")
-                && ev.get("kind").and_then(|k| k.get("command_name")).and_then(|c| c.as_str())
+            ev.get("actor")
+                .and_then(|a| a.get("kind"))
+                .and_then(|k| k.as_str())
+                == Some("human")
+                && ev
+                    .get("kind")
+                    .and_then(|k| k.get("command_name"))
+                    .and_then(|c| c.as_str())
                     == Some("add_marker")
         }),
         "Agent must observe human GUI edit on co-edit bus: {events:?}"
@@ -365,10 +428,7 @@ fn ui_studio_mode_folder_tree_schema_props_sequence_writeback_assets_and_error_o
 
     let entry_path = src_dir.join("index.tsx");
     let tpl = cut_comp::get_template("lower-thirds").expect("lower-thirds template");
-    let initial_tsx = tpl
-        .source_files
-        .get(&tpl.entry_path)
-        .expect("entry source");
+    let initial_tsx = tpl.source_files.get(&tpl.entry_path).expect("entry source");
     std::fs::write(&entry_path, initial_tsx).expect("write entry");
 
     let ext_asset = tmp.path().join("badge.png");
@@ -383,7 +443,10 @@ fn ui_studio_mode_folder_tree_schema_props_sequence_writeback_assets_and_error_o
     assert_eq!(studio.compositions[0].folder.as_deref(), Some("Broadcast"));
     assert_eq!(studio.compositions[0].id, "LowerThirds");
     assert_eq!(studio.sequence_spans.len(), 1);
-    assert_eq!(studio.sequence_spans[0].name.as_deref(), Some("LowerThirdBar"));
+    assert_eq!(
+        studio.sequence_spans[0].name.as_deref(),
+        Some("LowerThirdBar")
+    );
 
     // 2. Import asset into public/ -> appears in public_assets & registered in cut-core timeline
     let imported = studio
@@ -399,7 +462,9 @@ fn ui_studio_mode_folder_tree_schema_props_sequence_writeback_assets_and_error_o
 
     // 3. Edit props -> commit via cut-core -> write back to defaultProps in TSX source
     studio.active_props["speakerName"] = json!("Jordan Blake");
-    studio.commit_props_to_session().expect("commit valid schema props");
+    studio
+        .commit_props_to_session()
+        .expect("commit valid schema props");
     let written_props_src = studio
         .write_back_props_to_source()
         .expect("write back defaultProps");
@@ -432,10 +497,16 @@ fn ui_studio_mode_folder_tree_schema_props_sequence_writeback_assets_and_error_o
 
     // 6. Hot reload error preserves current_frame + active_props + last-good frame and shows source-mapped overlay
     studio.current_frame = 22;
-    std::fs::write(&entry_path, "export const Broken = () => <div style={{ color: 'red' }\n")
-        .expect("write broken tsx");
+    std::fs::write(
+        &entry_path,
+        "export const Broken = () => <div style={{ color: 'red' }\n",
+    )
+    .expect("write broken tsx");
     let outcome = studio.force_hot_reload_now();
-    assert!(matches!(outcome, cut_comp::HotReloadOutcome::KeptLastGood { .. }));
+    assert!(matches!(
+        outcome,
+        cut_comp::HotReloadOutcome::KeptLastGood { .. }
+    ));
     assert_eq!(studio.current_frame, 22);
     assert_eq!(studio.active_props["speakerName"], json!("Jordan Blake"));
     assert!(studio.last_error_overlay.is_some());
@@ -450,4 +521,3 @@ fn ui_studio_mode_folder_tree_schema_props_sequence_writeback_assets_and_error_o
     assert_eq!(studio.active_export_id.as_deref(), Some("TikTokCaptions"));
     assert!(studio.last_error_overlay.is_none());
 }
-

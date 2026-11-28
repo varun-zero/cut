@@ -16,7 +16,12 @@ pub enum SubtitleFormat {
 
 impl SubtitleFormat {
     pub fn from_extension(ext: &str) -> Result<Self, MediaError> {
-        match ext.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+        match ext
+            .trim()
+            .trim_start_matches('.')
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "srt" => Ok(Self::Srt),
             "vtt" | "webvtt" => Ok(Self::Vtt),
             "ass" => Ok(Self::Ass),
@@ -253,7 +258,6 @@ fn parse_srt(input: &str) -> Result<Vec<SubtitleCue>, MediaError> {
         let end_str = parts
             .next()
             .unwrap_or("")
-            .trim()
             .split_whitespace()
             .next()
             .unwrap_or("");
@@ -316,7 +320,6 @@ fn parse_vtt(input: &str) -> Result<Vec<SubtitleCue>, MediaError> {
         let end_str = parts
             .next()
             .unwrap_or("")
-            .trim()
             .split_whitespace()
             .next()
             .unwrap_or("");

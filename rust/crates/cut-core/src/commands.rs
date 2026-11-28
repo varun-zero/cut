@@ -3,16 +3,16 @@ use crate::keyframes::{
     is_valid_clip_param, InterpolationMode, Keyframe, KeyframeTrack, TimeRemapCurve,
 };
 use crate::model::{
-    Asset, AssetMetadata, AssetProxyConfig, AudioBus, AudioChannelLayout, AudioCrossfade,
-    AudioCrossfadeCurve, AudioDspEffect, AudioDspKind, AudioDspTargetKind, AudioExportFormat,
-    AudioExportSpec, BlendMode, CaptionCue, Clip, ClipAttributeKind, ClipAudioParams,
-    ClipColorLabel, ClipKind, ClipMask, ClipTranscript, ColorGradeSpec, CompositionClipData,
-    CompositionProject, CompoundClipDef, EffectInstance, EffectPreset, EqBand, FreezeFrame,
-    InputColorSpace, MaskKeyframe, MaskMode, MaskVertex, MotionTrack, MulticamClipState,
-    ProxyStatus, RangeMarker, Sequence, ShapeGeometry, ShapePathOp, ShapeRevealKind,
-    SidechainLink, Subclip, SvgData, TextAnimator, TextClipData, Timeline, ToneMapping, Track,
-    TrackAudioSettings, TrackKind, TrackSample, TranscriptWord, Transform3D, Transition,
-    TransitionAlignment, TransitionKind, VectorShapeData,
+    Asset, AssetProxyConfig, AudioBus, AudioChannelLayout, AudioCrossfade, AudioCrossfadeCurve,
+    AudioDspEffect, AudioDspKind, AudioDspTargetKind, AudioExportFormat, AudioExportSpec,
+    BlendMode, CaptionCue, Clip, ClipAttributeKind, ClipAudioParams, ClipColorLabel, ClipKind,
+    ClipMask, ClipTranscript, ColorGradeSpec, CompositionClipData, CompositionProject,
+    CompoundClipDef, EffectInstance, EffectPreset, EqBand, FreezeFrame, InputColorSpace,
+    MaskKeyframe, MaskMode, MaskVertex, MotionTrack, MulticamClipState, ProxyStatus, RangeMarker,
+    Sequence, ShapeGeometry, ShapePathOp, ShapeRevealKind, SidechainLink, Subclip, SvgData,
+    TextAnimator, TextClipData, Timeline, ToneMapping, Track, TrackAudioSettings, TrackKind,
+    TrackSample, TranscriptWord, Transform3D, Transition, TransitionAlignment, TransitionKind,
+    VectorShapeData,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -5164,9 +5164,7 @@ impl CommandExecutor for Command {
                         "Pass height_px between 24 and 240.",
                     ));
                 }
-                timeline
-                    .track_heights
-                    .insert(track_id.clone(), *height_px);
+                timeline.track_heights.insert(track_id.clone(), *height_px);
                 Ok(format!("Set track '{track_id}' height to {height_px}px"))
             }
             Command::SetAssetMetadata {
@@ -5191,10 +5189,7 @@ impl CommandExecutor for Command {
                         ));
                     }
                 }
-                let entry = timeline
-                    .asset_metadata
-                    .entry(asset_id.clone())
-                    .or_insert_with(AssetMetadata::default);
+                let entry = timeline.asset_metadata.entry(asset_id.clone()).or_default();
                 if let Some(ref b) = bin {
                     entry.bin = b.trim().to_string();
                 }
@@ -5303,13 +5298,17 @@ impl CommandExecutor for Command {
                 let idx = find_clip_index(timeline, clip_id)?;
                 let track_id = timeline.clips[idx].track_id.clone();
                 require_unlocked_track(timeline, &track_id)?;
-                let state = timeline.multicam_clips.get(clip_id).cloned().ok_or_else(|| {
-                    StructuredError::new(
+                let state = timeline
+                    .multicam_clips
+                    .get(clip_id)
+                    .cloned()
+                    .ok_or_else(|| {
+                        StructuredError::new(
                         "NOT_MULTICAM_CLIP",
                         format!("Clip '{clip_id}' is not a multicam clip."),
                         "Create a multicam clip with create_multicam_clip before switching angles.",
                     )
-                })?;
+                    })?;
                 if *angle_index >= state.angle_asset_ids.len() {
                     return Err(StructuredError::new(
                         "INVALID_ANGLE",
@@ -5344,7 +5343,8 @@ impl CommandExecutor for Command {
                     right_clip.id = right_id.clone();
                     right_clip.start_frame = cut_frame;
                     right_clip.duration_frames = right_dur;
-                    right_clip.source_in_frame = right_clip.source_in_frame.saturating_add(left_dur);
+                    right_clip.source_in_frame =
+                        right_clip.source_in_frame.saturating_add(left_dur);
                     right_clip.asset_id = new_asset_id;
                     timeline.clips[idx].duration_frames = left_dur;
                     timeline.clips.push(right_clip);
@@ -5546,7 +5546,10 @@ impl CommandExecutor for Command {
                             .map(|&(s, e)| e - s)
                             .sum();
                         word.start_frame = word.start_frame.saturating_sub(shift);
-                        word.end_frame = word.end_frame.saturating_sub(shift).max(word.start_frame + 1);
+                        word.end_frame = word
+                            .end_frame
+                            .saturating_sub(shift)
+                            .max(word.start_frame + 1);
                     }
                     remaining_words.push(word);
                 }
@@ -5604,10 +5607,7 @@ impl CommandExecutor for Command {
                         profile: profile.trim().to_string(),
                     },
                 );
-                let meta = timeline
-                    .asset_metadata
-                    .entry(asset_id.clone())
-                    .or_default();
+                let meta = timeline.asset_metadata.entry(asset_id.clone()).or_default();
                 meta.proxy_status = ProxyStatus::Ready;
                 Ok(format!(
                     "Configured proxy '{}' for asset '{asset_id}' (use_proxy={use_proxy})",
@@ -5714,18 +5714,15 @@ impl CommandExecutor for Command {
                         .cloned()
                         .ok_or_else(|| {
                             StructuredError::new(
-                                "MOTION_TRACK_NOT_FOUND",
-                                format!("Motion track '{track_id}' not found."),
-                                "Create a motion track with set_motion_track or track_motion first.",
-                            )
+                            "MOTION_TRACK_NOT_FOUND",
+                            format!("Motion track '{track_id}' not found."),
+                            "Create a motion track with set_motion_track or track_motion first.",
+                        )
                         })?;
                 let idx = find_clip_index(timeline, target_clip_id)?;
                 let clip_track_id = timeline.clips[idx].track_id.clone();
                 require_unlocked_track(timeline, &clip_track_id)?;
-                if target_mask_id.is_none()
-                    && !*apply_position
-                    && !*apply_scale
-                    && !*apply_rotation
+                if target_mask_id.is_none() && !*apply_position && !*apply_scale && !*apply_rotation
                 {
                     return Err(StructuredError::new(
                         "INVALID_PARAM",
@@ -5771,8 +5768,10 @@ impl CommandExecutor for Command {
                                 },
                             })
                             .collect();
-                        if let Some(existing) =
-                            mask.path_keyframes.iter_mut().find(|k| k.frame == sample.frame)
+                        if let Some(existing) = mask
+                            .path_keyframes
+                            .iter_mut()
+                            .find(|k| k.frame == sample.frame)
                         {
                             existing.vertices = shifted;
                             existing.closed = closed;

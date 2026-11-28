@@ -382,8 +382,13 @@ impl RenderJobQueue {
                 let bytes = match tokio::fs::read(&primary_path).await {
                     Ok(b) => b,
                     Err(e) => {
-                        self.finish_failed(&job_id, &req, format!("Failed to read output: {e}"), &tx)
-                            .await;
+                        self.finish_failed(
+                            &job_id,
+                            &req,
+                            format!("Failed to read output: {e}"),
+                            &tx,
+                        )
+                        .await;
                         return;
                     }
                 };

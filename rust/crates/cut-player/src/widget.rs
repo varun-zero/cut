@@ -63,7 +63,8 @@ impl CutPlayerWidget {
             let aspect = (meta.width as f32 / meta.height.max(1) as f32).clamp(0.25, 4.0);
             let viewport_h = (avail_w / aspect).clamp(120.0, 420.0);
 
-            let (rect, _resp) = ui.allocate_exact_size(Vec2::new(avail_w, viewport_h), egui::Sense::hover());
+            let (rect, _resp) =
+                ui.allocate_exact_size(Vec2::new(avail_w, viewport_h), egui::Sense::hover());
             let painter = ui.painter_at(rect);
             painter.rect_filled(rect, CornerRadius::same(CONTROL_RADIUS), BG);
             if let Some(ref tex) = self.texture {
@@ -81,7 +82,7 @@ impl CutPlayerWidget {
             painter.rect_stroke(
                 rect,
                 CornerRadius::same(CONTROL_RADIUS),
-                Stroke::new(1.0, LINE),
+                Stroke::new(1.0_f32, LINE),
                 egui::StrokeKind::Inside,
             );
 
@@ -103,7 +104,10 @@ impl CutPlayerWidget {
 
                     let mut frame_f = self.controller.current_frame() as f64;
                     let min_f = self.controller.in_frame() as f64;
-                    let max_f = self.controller.out_frame().max(self.controller.in_frame() + 1) as f64;
+                    let max_f = self
+                        .controller
+                        .out_frame()
+                        .max(self.controller.in_frame() + 1) as f64;
                     if accent_slider(ui, &mut frame_f, min_f, max_f, (avail_w - 340.0).max(80.0))
                         .changed()
                     {

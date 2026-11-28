@@ -20,7 +20,7 @@ fn sample_virtual_tsx(frames: u64) -> BTreeMap<String, String> {
     files.insert(
         "index.tsx".to_string(),
         format!(
-            r#"
+            r##"
             import {{ AbsoluteFill, Composition, useCurrentFrame }} from "cut";
             const Box = () => {{
                 const f = useCurrentFrame();
@@ -33,7 +33,7 @@ fn sample_virtual_tsx(frames: u64) -> BTreeMap<String, String> {
             export const Root = () => (
                 <Composition id="ServerComp" component={{Box}} durationInFrames={{{frames}}} fps={{24}} width={{32}} height={{24}} />
             );
-            "#
+            "##
         ),
     );
     files
@@ -135,7 +135,8 @@ async fn server_http_job_lifecycle_mock_s3_and_signed_webhook() {
         assert_eq!(poll.status(), StatusCode::OK);
         let poll_bytes = poll.into_body().collect().await.unwrap().to_bytes();
         final_rec = serde_json::from_slice(&poll_bytes).unwrap();
-        if final_rec.status == RenderJobStatus::Completed && !final_rec.webhook_deliveries.is_empty()
+        if final_rec.status == RenderJobStatus::Completed
+            && !final_rec.webhook_deliveries.is_empty()
         {
             break;
         }
@@ -146,7 +147,9 @@ async fn server_http_job_lifecycle_mock_s3_and_signed_webhook() {
     assert_eq!(final_rec.completed_frames, 4);
     let uploaded = final_rec.uploaded_object.expect("uploaded object");
     assert_eq!(uploaded.key, "jobs/server_comp.apng");
-    let (ctype, bytes) = storage.get("jobs/server_comp.apng").expect("mock s3 object");
+    let (ctype, bytes) = storage
+        .get("jobs/server_comp.apng")
+        .expect("mock s3 object");
     assert_eq!(ctype, "image/png");
     assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
 
@@ -309,5 +312,7 @@ async fn server_cancellation_bearer_auth_ssrf_and_path_confinement() {
         date_stamp: "20261127",
         payload: b"hello",
     });
-    assert!(sig.authorization.starts_with("AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20261127/us-east-1/s3/aws4_request"));
+    assert!(sig
+        .authorization
+        .starts_with("AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20261127/us-east-1/s3/aws4_request"));
 }

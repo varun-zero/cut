@@ -265,7 +265,10 @@ impl ObjectStorage for S3HttpObjectStorage {
             stream.read_to_end(&mut resp).await?;
             let resp_text = String::from_utf8_lossy(&resp);
             let status_line = resp_text.lines().next().unwrap_or("");
-            if !status_line.contains(" 200 ") && !status_line.contains(" 201 ") && !status_line.contains(" 204 ") {
+            if !status_line.contains(" 200 ")
+                && !status_line.contains(" 201 ")
+                && !status_line.contains(" 204 ")
+            {
                 return Err(StorageError::Remote(format!(
                     "S3 PUT failed with status: {status_line}"
                 )));

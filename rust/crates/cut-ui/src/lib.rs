@@ -19,19 +19,21 @@ pub mod workspace;
 #[cfg(test)]
 mod tests;
 
-pub use app::CutEditorApp;
 #[cfg(feature = "native-window")]
 pub use app::launch_native_editor;
-pub use autosave::{AutosaveEnvelope, AutosaveError, AutosaveManager, CrashRecoveryReport, SnapshotSummary};
+pub use app::CutEditorApp;
+pub use autosave::{
+    AutosaveEnvelope, AutosaveError, AutosaveManager, CrashRecoveryReport, SnapshotSummary,
+};
 pub use keymap::{KeyAction, KeyChord, Keymap, KeymapPreset};
 pub use palette::{CommandPalette, PaletteCategory, PaletteEntry};
 pub use panels::{ExportQueueItem, KeyframeGraphMode, PanelStates, ScopeKind};
-pub use preview::{PreviewOverlayMode, PreviewState};
 #[cfg(feature = "native-window")]
 pub use preview::ZeroCopyGpuPreview;
-pub use studio::{CutStudioApp, PublicAssetEntry, StudioRenderJob, StudioRightTab};
+pub use preview::{PreviewOverlayMode, PreviewState};
 #[cfg(feature = "native-window")]
 pub use studio::launch_native_studio;
+pub use studio::{CutStudioApp, PublicAssetEntry, StudioRenderJob, StudioRightTab};
 pub use theme::{
     accent_action_button, accent_slider, apply_cut_theme, clip_base_color, clip_border_color,
     clip_fill_color, clip_waveform_color, cut_visuals, floating_panel_frame, paint_level_meter,

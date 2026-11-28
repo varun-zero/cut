@@ -561,22 +561,24 @@ fn native_make_shape(_this: &JsValue, args: &[JsValue], ctx: &mut Context) -> Js
         .to_string(ctx)?
         .to_std_string_escaped();
     let opts: serde_json::Value = serde_json::from_str(&opts_str).unwrap_or(serde_json::json!({}));
-    let f = |k: &str, def: f64| opts.get(k).and_then(serde_json::Value::as_f64).unwrap_or(def);
+    let f = |k: &str, def: f64| {
+        opts.get(k)
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(def)
+    };
     let geom = match kind.as_str() {
         "circle" => stdlib::make_circle(f("radius", 50.0)),
         "ellipse" => stdlib::make_ellipse(f("rx", 60.0), f("ry", 40.0)),
-        "rect" => stdlib::make_rect(
-            f("width", 100.0),
-            f("height", 80.0),
-            f("cornerRadius", 0.0),
-        ),
+        "rect" => stdlib::make_rect(f("width", 100.0), f("height", 80.0), f("cornerRadius", 0.0)),
         "triangle" => stdlib::make_triangle(
             f("length", 100.0),
             opts.get("direction")
                 .and_then(serde_json::Value::as_str)
                 .unwrap_or("up"),
         ),
-        "polygon" => stdlib::make_polygon(f("points", 6.0).round().max(3.0) as u32, f("radius", 50.0)),
+        "polygon" => {
+            stdlib::make_polygon(f("points", 6.0).round().max(3.0) as u32, f("radius", 50.0))
+        }
         "star" => stdlib::make_star(
             f("points", 5.0).round().max(3.0) as u32,
             f("innerRadius", 25.0),
@@ -621,9 +623,12 @@ fn native_path_op(_this: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsRes
             serde_json::to_value(insts).unwrap_or(serde_json::Value::Null)
         }
         "serializeInstructions" => {
-            let insts: Vec<stdlib::PathInstruction> =
-                serde_json::from_value(p.get("instructions").cloned().unwrap_or(serde_json::json!([])))
-                    .map_err(|e| JsNativeError::typ().with_message(e.to_string()))?;
+            let insts: Vec<stdlib::PathInstruction> = serde_json::from_value(
+                p.get("instructions")
+                    .cloned()
+                    .unwrap_or(serde_json::json!([])),
+            )
+            .map_err(|e| JsNativeError::typ().with_message(e.to_string()))?;
             serde_json::Value::String(stdlib::serialize_instructions(&insts))
         }
         "getLength" => {
@@ -724,7 +729,10 @@ fn native_layout_op(_this: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsR
         .to_string(ctx)?
         .to_std_string_escaped();
     let p: serde_json::Value = serde_json::from_str(&payload_str).unwrap_or(serde_json::json!({}));
-    let text = p.get("text").and_then(serde_json::Value::as_str).unwrap_or("");
+    let text = p
+        .get("text")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
     let f = |k: &str, def: f64| p.get(k).and_then(serde_json::Value::as_f64).unwrap_or(def);
 
     let out_val = match op.as_str() {
@@ -760,7 +768,10 @@ fn native_captions_op(_this: &JsValue, args: &[JsValue], ctx: &mut Context) -> J
 
     let out_val = match op.as_str() {
         "parseSrt" => {
-            let inp = p.get("input").and_then(serde_json::Value::as_str).unwrap_or("");
+            let inp = p
+                .get("input")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
             let caps = stdlib::parse_srt(inp)
                 .map_err(|e| JsNativeError::range().with_message(e.to_string()))?;
             serde_json::json!({ "captions": caps })
@@ -772,7 +783,10 @@ fn native_captions_op(_this: &JsValue, args: &[JsValue], ctx: &mut Context) -> J
             serde_json::Value::String(stdlib::serialize_srt(&caps))
         }
         "parseVtt" => {
-            let inp = p.get("input").and_then(serde_json::Value::as_str).unwrap_or("");
+            let inp = p
+                .get("input")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
             let caps = stdlib::parse_vtt(inp)
                 .map_err(|e| JsNativeError::range().with_message(e.to_string()))?;
             serde_json::json!({ "captions": caps })

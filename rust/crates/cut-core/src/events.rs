@@ -14,7 +14,7 @@ use crate::model::Timeline;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 const MAX_EVENT_HISTORY: usize = 1024;
@@ -91,11 +91,8 @@ impl CoEditSubscription {
     /// Drains all currently queued events without blocking (ideal for `egui` frame loops).
     pub fn drain_pending(&self) -> Vec<CoEditEvent> {
         let mut out = Vec::new();
-        loop {
-            match self.rx.try_recv() {
-                Ok(ev) => out.push(ev),
-                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
-            }
+        while let Ok(ev) = self.rx.try_recv() {
+            out.push(ev);
         }
         out
     }
@@ -274,7 +271,12 @@ impl SharedProjectSession {
     }
 
     /// Replaces the entire underlying timeline (e.g. crash recovery / file load) and notifies subscribers.
-    pub fn replace_timeline(&self, timeline: Timeline, actor: EditActor, reason: impl Into<String>) {
+    pub fn replace_timeline(
+        &self,
+        timeline: Timeline,
+        actor: EditActor,
+        reason: impl Into<String>,
+    ) {
         let diff = {
             let mut guard = self
                 .bus
@@ -379,7 +381,10 @@ impl SharedProjectSession {
         Ok(diff)
     }
 
-    pub fn create_checkpoint(&self, label: impl Into<String>) -> Result<CheckpointInfo, StructuredError> {
+    pub fn create_checkpoint(
+        &self,
+        label: impl Into<String>,
+    ) -> Result<CheckpointInfo, StructuredError> {
         let mut guard = self
             .bus
             .lock()

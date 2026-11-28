@@ -26,9 +26,8 @@ pub struct ShapeGeometry {
 pub fn make_circle(radius: f64) -> ShapeGeometry {
     let r = radius.max(0.5);
     let d = r * 2.0;
-    let path = format!(
-        "M {r:.3} 0 A {r:.3} {r:.3} 0 1 0 {r:.3} {d:.3} A {r:.3} {r:.3} 0 1 0 {r:.3} 0 Z"
-    );
+    let path =
+        format!("M {r:.3} 0 A {r:.3} {r:.3} 0 1 0 {r:.3} {d:.3} A {r:.3} {r:.3} 0 1 0 {r:.3} 0 Z");
     ShapeGeometry {
         path,
         width: d,
@@ -982,7 +981,7 @@ pub fn noise2d(seed: &str, x: f64, y: f64) -> f64 {
     let n01 = grad2(s, x0, y0 + 1, xf, yf - 1.0);
     let n11 = grad2(s, x0 + 1, y0 + 1, xf - 1.0, yf - 1.0);
 
-    (lerp(lerp(n00, n10, u), lerp(n01, n11, u), v) * 1.414_213_56).clamp(-1.0, 1.0)
+    (lerp(lerp(n00, n10, u), lerp(n01, n11, u), v) * std::f64::consts::SQRT_2).clamp(-1.0, 1.0)
 }
 
 fn grad3(seed: u64, ix: i64, iy: i64, iz: i64, dx: f64, dy: f64, dz: f64) -> f64 {
@@ -1007,7 +1006,7 @@ fn grad3(seed: u64, ix: i64, iy: i64, iz: i64, dx: f64, dy: f64, dz: f64) -> f64
         (0.0, -1.0, -1.0),
     ];
     let (gx, gy, gz) = GRADS[g];
-    (dx * gx + dy * gy + dz * gz) * 0.707_106_78
+    (dx * gx + dy * gy + dz * gz) * std::f64::consts::FRAC_1_SQRT_2
 }
 
 /// Deterministic seeded 3D gradient noise in `[-1.0, 1.0]`.
@@ -1088,7 +1087,12 @@ pub fn noise4d(seed: &str, x: f64, y: f64, z: f64, w: f64) -> f64 {
         let val = grad4(
             s,
             [ix + bx, iy + by, iz + bz, iw + bw],
-            [fx - bx as f64, fy - by as f64, fz - bz as f64, fw - bw as f64],
+            [
+                fx - bx as f64,
+                fy - by as f64,
+                fz - bz as f64,
+                fw - bw as f64,
+            ],
         );
         acc += val * wx * wy * wz * ww;
     }
@@ -1536,9 +1540,7 @@ pub fn serialize_srt(entries: &[CaptionEntry]) -> String {
 
 pub fn parse_vtt(input: &str) -> Result<Vec<CaptionEntry>, CompError> {
     let trimmed = input.trim_start_matches('\u{feff}');
-    let body = trimmed
-        .strip_prefix("WEBVTT")
-        .unwrap_or(trimmed);
+    let body = trimmed.strip_prefix("WEBVTT").unwrap_or(trimmed);
     parse_srt(body)
 }
 
@@ -1582,7 +1584,10 @@ pub fn create_tiktok_style_captions(
                 to_ms: cap.end_ms,
             });
         } else {
-            pages.push(finalize_tiktok_page(page_start, std::mem::take(&mut cur_tokens)));
+            pages.push(finalize_tiktok_page(
+                page_start,
+                std::mem::take(&mut cur_tokens),
+            ));
             page_start = cap.start_ms;
             cur_tokens.push(TikTokToken {
                 text: cap.text.clone(),
@@ -1688,7 +1693,13 @@ pub fn load_font_deterministic(
             dir.join(format!("{clean}.ttf")),
         ];
         for cand in candidates {
-            if cand.exists() && fonts.font_system_mut().db_mut().load_font_file(&cand).is_ok() {
+            if cand.exists()
+                && fonts
+                    .font_system_mut()
+                    .db_mut()
+                    .load_font_file(&cand)
+                    .is_ok()
+            {
                 return LoadedFontInfo {
                     font_family: clean.to_string(),
                     source: "google_fonts_cache".to_string(),
@@ -1849,16 +1860,19 @@ pub fn mix_composition_audio(
                 b
             } else {
                 let loaded = if let Some(preset_name) = dir.src.strip_prefix("sfx://") {
-                    let preset = SfxPreset::from_name(preset_name).ok_or_else(|| {
-                        CompError::Asset {
+                    let preset =
+                        SfxPreset::from_name(preset_name).ok_or_else(|| CompError::Asset {
                             path: dir.src.clone(),
                             message: format!("Unknown sfx preset '{preset_name}'."),
-                        }
-                    })?;
+                        })?;
                     synthesize_sfx(preset)
                 } else {
                     let candidate = if let Some(root) = static_root {
-                        let rel = dir.src.trim_start_matches('/').strip_prefix("static/").unwrap_or(dir.src.trim_start_matches('/'));
+                        let rel = dir
+                            .src
+                            .trim_start_matches('/')
+                            .strip_prefix("static/")
+                            .unwrap_or(dir.src.trim_start_matches('/'));
                         let p = root.join(rel);
                         if p.exists() {
                             p

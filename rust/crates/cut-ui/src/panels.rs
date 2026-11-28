@@ -213,13 +213,20 @@ impl PanelStates {
                     if ui
                         .selectable_label(
                             selected,
-                            format!("{} [{}x{} {}f] ({})", asset.id, asset.width, asset.height, asset.duration_frames, proxy_badge),
+                            format!(
+                                "{} [{}x{} {}f] ({})",
+                                asset.id,
+                                asset.width,
+                                asset.height,
+                                asset.duration_frames,
+                                proxy_badge
+                            ),
                         )
                         .clicked()
                     {
                         self.selected_asset_id = Some(asset.id.clone());
                         self.source_in_frame = 0;
-                        self.source_out_frame = asset.duration_frames.min(90).max(2);
+                        self.source_out_frame = asset.duration_frames.clamp(2, 90);
                     }
                     if ui.small_button("Proxy").clicked() {
                         let next_status = match meta.proxy_status {
@@ -285,7 +292,9 @@ impl PanelStates {
             .or_else(|| timeline.assets.first());
 
         let Some(asset) = asset else {
-            ui.label(egui::RichText::new("Select an asset in Media Bin to mark In/Out.").color(TEXT_DIM));
+            ui.label(
+                egui::RichText::new("Select an asset in Media Bin to mark In/Out.").color(TEXT_DIM),
+            );
             return;
         };
 
@@ -299,19 +308,36 @@ impl PanelStates {
         );
 
         let mut sp = self.source_playhead as f64;
-        if accent_slider(ui, &mut sp, 0.0, max_f as f64, ui.available_width().min(280.0)).changed() {
+        if accent_slider(
+            ui,
+            &mut sp,
+            0.0,
+            max_f as f64,
+            ui.available_width().min(280.0),
+        )
+        .changed()
+        {
             self.source_playhead = (sp.round() as u64).min(max_f);
         }
 
         ui.horizontal(|ui| {
-            if ui.button(format!("Mark In ({}f)", self.source_in_frame)).clicked() {
+            if ui
+                .button(format!("Mark In ({}f)", self.source_in_frame))
+                .clicked()
+            {
                 self.source_in_frame = self.source_playhead.min(max_f.saturating_sub(2));
                 if self.source_out_frame < self.source_in_frame + 2 {
                     self.source_out_frame = (self.source_in_frame + 2).min(max_f);
                 }
             }
-            if ui.button(format!("Mark Out ({}f)", self.source_out_frame)).clicked() {
-                self.source_out_frame = self.source_playhead.max(self.source_in_frame + 2).min(max_f);
+            if ui
+                .button(format!("Mark Out ({}f)", self.source_out_frame))
+                .clicked()
+            {
+                self.source_out_frame = self
+                    .source_playhead
+                    .max(self.source_in_frame + 2)
+                    .min(max_f);
             }
             if ui.button("Subclip").clicked() {
                 let _ = session.execute_as(
@@ -380,8 +406,11 @@ impl PanelStates {
         selected_clip_id: Option<&str>,
     ) {
         ui.label(egui::RichText::new("Inspector").color(TEXT).strong());
-        let Some(clip) = selected_clip_id.and_then(|id| timeline.clips.iter().find(|c| c.id == id)) else {
-            ui.label(egui::RichText::new("Select a clip on the timeline to inspect.").color(TEXT_DIM));
+        let Some(clip) = selected_clip_id.and_then(|id| timeline.clips.iter().find(|c| c.id == id))
+        else {
+            ui.label(
+                egui::RichText::new("Select a clip on the timeline to inspect.").color(TEXT_DIM),
+            );
             return;
         };
 
@@ -489,8 +518,16 @@ impl PanelStates {
 
             ui.horizontal(|ui| {
                 ui.label("Blend:");
-                for bm in [BlendMode::Normal, BlendMode::Multiply, BlendMode::Screen, BlendMode::Overlay] {
-                    if ui.selectable_label(clip.blend_mode == bm, format!("{bm:?}")).clicked() {
+                for bm in [
+                    BlendMode::Normal,
+                    BlendMode::Multiply,
+                    BlendMode::Screen,
+                    BlendMode::Overlay,
+                ] {
+                    if ui
+                        .selectable_label(clip.blend_mode == bm, format!("{bm:?}"))
+                        .clicked()
+                    {
                         let _ = session.execute_as(
                             EditActor::Human,
                             &Command::SetClipParams {
@@ -537,7 +574,10 @@ impl PanelStates {
                     None,
                 );
             }
-            let (meter_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(220.0), 10.0), Sense::hover());
+            let (meter_rect, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width().min(220.0), 10.0),
+                Sense::hover(),
+            );
             let norm_level = (((gain_db + 48.0) / 72.0) as f32).clamp(0.0, 1.0);
             paint_level_meter(ui.painter(), meter_rect, norm_level);
 
@@ -578,11 +618,16 @@ impl PanelStates {
             // Masks & Text summary
             if !clip.masks.is_empty() {
                 ui.separator();
-                ui.label(egui::RichText::new(format!("Masks ({})", clip.masks.len())).color(TEXT_DIM));
+                ui.label(
+                    egui::RichText::new(format!("Masks ({})", clip.masks.len())).color(TEXT_DIM),
+                );
             }
             if let Some(ref text) = clip.text {
                 ui.separator();
-                ui.label(egui::RichText::new(format!("Text font size: {:.1}px", text.font_size)).color(TEXT_DIM));
+                ui.label(
+                    egui::RichText::new(format!("Text font size: {:.1}px", text.font_size))
+                        .color(TEXT_DIM),
+                );
             }
         });
     }
@@ -611,14 +656,21 @@ impl PanelStates {
                 self.graph_mode = KeyframeGraphMode::SpeedGraph;
             }
             ui.separator();
-            for p in ["opacity", "position.x", "position.y", "scale.x", "rotation.z"] {
+            for p in [
+                "opacity",
+                "position.x",
+                "position.y",
+                "scale.x",
+                "rotation.z",
+            ] {
                 if ui.selectable_label(self.graph_param == p, p).clicked() {
                     self.graph_param = p.to_string();
                 }
             }
         });
 
-        let Some(clip) = selected_clip_id.and_then(|id| timeline.clips.iter().find(|c| c.id == id)) else {
+        let Some(clip) = selected_clip_id.and_then(|id| timeline.clips.iter().find(|c| c.id == id))
+        else {
             ui.label(egui::RichText::new("Select a clip to edit keyframe curves.").color(TEXT_DIM));
             return;
         };
@@ -633,7 +685,7 @@ impl PanelStates {
                         param: self.graph_param.clone(),
                         frame: rel_frame,
                         value: 1.0,
-                        interpolation: Some(self.graph_interp.clone()),
+                        interpolation: Some(self.graph_interp),
                     },
                     false,
                     None,
@@ -645,7 +697,12 @@ impl PanelStates {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::same(8), BG);
-        painter.rect_stroke(rect, CornerRadius::same(8), Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            CornerRadius::same(8),
+            Stroke::new(1.0_f32, LINE),
+            egui::StrokeKind::Inside,
+        );
 
         if let Some(track) = clip.keyframes.get(&self.graph_param) {
             if !track.keyframes.is_empty() {
@@ -660,8 +717,12 @@ impl PanelStates {
                     let display_y = match self.graph_mode {
                         KeyframeGraphMode::ValueCurve => val.clamp(-2.0, 2.0) * 0.25 + 0.5,
                         KeyframeGraphMode::SpeedGraph => {
-                            let dv = if i == 0 { 0.0 } else { (val - prev_val) * samples as f64 / dur };
-                            (dv.clamp(-1.0, 1.0) * 0.45 + 0.5)
+                            let dv = if i == 0 {
+                                0.0
+                            } else {
+                                (val - prev_val) * samples as f64 / dur
+                            };
+                            dv.clamp(-1.0, 1.0) * 0.45 + 0.5
                         }
                     };
                     prev_val = val;
@@ -670,7 +731,7 @@ impl PanelStates {
                         rect.bottom() - 8.0 - (rect.height() - 16.0) * display_y as f32,
                     );
                     if let Some(p0) = prev_pt {
-                        painter.line_segment([p0, pt], Stroke::new(1.8, ACCENT));
+                        painter.line_segment([p0, pt], Stroke::new(1.8_f32, ACCENT));
                     }
                     prev_pt = Some(pt);
                 }
@@ -704,7 +765,10 @@ impl PanelStates {
                 (ScopeKind::Histogram, "Histogram"),
                 (ScopeKind::RgbParade, "Parade"),
             ] {
-                if ui.selectable_label(self.active_scope == kind, name).clicked() {
+                if ui
+                    .selectable_label(self.active_scope == kind, name)
+                    .clicked()
+                {
                     self.active_scope = kind;
                 }
             }
@@ -714,29 +778,48 @@ impl PanelStates {
         if let Some(frame) = preview_frame {
             self.scope_summary = match self.active_scope {
                 ScopeKind::Waveform => {
-                    let (_, stats) = compute_waveform(&frame.rgba, frame.width, frame.height, 96, 48);
-                    format!("Luma min {:.2} | mean {:.2} | max {:.2}", stats.min_luma, stats.mean_luma, stats.max_luma)
+                    let (_, stats) =
+                        compute_waveform(&frame.rgba, frame.width, frame.height, 96, 48);
+                    format!(
+                        "Luma min {:.2} | mean {:.2} | max {:.2}",
+                        stats.min_luma, stats.mean_luma, stats.max_luma
+                    )
                 }
                 ScopeKind::Vectorscope => {
-                    let (_, stats) = compute_vectorscope(&frame.rgba, frame.width, frame.height, 64);
-                    format!("Cb {:.2} | Cr {:.2} | max chroma {:.2}", stats.mean_cb, stats.mean_cr, stats.max_chroma)
+                    let (_, stats) =
+                        compute_vectorscope(&frame.rgba, frame.width, frame.height, 64);
+                    format!(
+                        "Cb {:.2} | Cr {:.2} | max chroma {:.2}",
+                        stats.mean_cb, stats.mean_cr, stats.max_chroma
+                    )
                 }
                 ScopeKind::Histogram => {
-                    let (_, hist) = compute_histogram(&frame.rgba, frame.width, frame.height, 96, 48);
+                    let (_, hist) = compute_histogram(&frame.rgba, 96, 48);
                     let peak = hist.luma.iter().copied().max().unwrap_or(0);
                     format!("Histogram 256 bins | luma peak {peak} px")
                 }
                 ScopeKind::RgbParade => {
-                    let (_, stats) = compute_rgb_parade(&frame.rgba, frame.width, frame.height, 96, 48);
-                    format!("R {:.2} | G {:.2} | B {:.2}", stats.mean_r, stats.mean_g, stats.mean_b)
+                    let (_, stats) =
+                        compute_rgb_parade(&frame.rgba, frame.width, frame.height, 96, 48);
+                    format!(
+                        "R {:.2} | G {:.2} | B {:.2}",
+                        stats.mean_r, stats.mean_g, stats.mean_b
+                    )
                 }
             };
         }
-        ui.label(egui::RichText::new(&self.scope_summary).color(TEXT_DIM).monospace());
+        ui.label(
+            egui::RichText::new(&self.scope_summary)
+                .color(TEXT_DIM)
+                .monospace(),
+        );
         ui.separator();
 
-        let Some(clip) = selected_clip_id.and_then(|id| timeline.clips.iter().find(|c| c.id == id)) else {
-            ui.label(egui::RichText::new("Select a clip to adjust color wheels & HSL.").color(TEXT_DIM));
+        let Some(clip) = selected_clip_id.and_then(|id| timeline.clips.iter().find(|c| c.id == id))
+        else {
+            ui.label(
+                egui::RichText::new("Select a clip to adjust color wheels & HSL.").color(TEXT_DIM),
+            );
             return;
         };
 
@@ -761,8 +844,16 @@ impl PanelStates {
         });
         ui.horizontal(|ui| {
             ui.label("Tone:");
-            for tm in [ToneMapping::None, ToneMapping::Reinhard, ToneMapping::AcesFit, ToneMapping::Hable] {
-                if ui.selectable_label(grade.tone_mapping == tm, format!("{tm:?}")).clicked() {
+            for tm in [
+                ToneMapping::None,
+                ToneMapping::Reinhard,
+                ToneMapping::AcesFit,
+                ToneMapping::Hable,
+            ] {
+                if ui
+                    .selectable_label(grade.tone_mapping == tm, format!("{tm:?}"))
+                    .clicked()
+                {
                     grade.tone_mapping = tm;
                     changed = true;
                 }
@@ -808,11 +899,21 @@ impl PanelStates {
         selected_clip_id: Option<&str>,
     ) {
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Effects & Transitions").color(TEXT).strong());
-            if ui.selectable_label(!self.fx_tab_transitions, "Effects").clicked() {
+            ui.label(
+                egui::RichText::new("Effects & Transitions")
+                    .color(TEXT)
+                    .strong(),
+            );
+            if ui
+                .selectable_label(!self.fx_tab_transitions, "Effects")
+                .clicked()
+            {
                 self.fx_tab_transitions = false;
             }
-            if ui.selectable_label(self.fx_tab_transitions, "Transitions").clicked() {
+            if ui
+                .selectable_label(self.fx_tab_transitions, "Transitions")
+                .clicked()
+            {
                 self.fx_tab_transitions = true;
             }
         });
@@ -933,7 +1034,11 @@ impl PanelStates {
 
     /// 8. Export Dialog & Render Queue panel with orange Export primary action.
     pub fn show_export_queue(&mut self, ui: &mut Ui, timeline: &Timeline) {
-        ui.label(egui::RichText::new("Export & Render Queue").color(TEXT).strong());
+        ui.label(
+            egui::RichText::new("Export & Render Queue")
+                .color(TEXT)
+                .strong(),
+        );
         ui.horizontal(|ui| {
             ui.label("Output:");
             ui.text_edit_singleline(&mut self.export_output_path);
@@ -946,7 +1051,10 @@ impl PanelStates {
                 (ExportPreset::ProResMaster, "ProRes"),
                 (ExportPreset::WebAlpha, "Alpha"),
             ] {
-                if ui.selectable_label(self.export_preset == preset, name).clicked() {
+                if ui
+                    .selectable_label(self.export_preset == preset, name)
+                    .clicked()
+                {
                     self.export_preset = preset;
                 }
             }
@@ -966,7 +1074,10 @@ impl PanelStates {
                 id,
                 output_path: self.export_output_path.clone(),
                 codec,
-                preset_name: format!("{:?} ({}x{})", self.export_preset, timeline.width, timeline.height),
+                preset_name: format!(
+                    "{:?} ({}x{})",
+                    self.export_preset, timeline.width, timeline.height
+                ),
                 progress_0_to_1: 0.0,
                 status: "Queued".to_string(),
                 cancelled: false,
@@ -976,13 +1087,19 @@ impl PanelStates {
         ui.separator();
         for item in &mut self.export_queue {
             ui.horizontal(|ui| {
-                ui.label(format!("#{} {} [{}]", item.id, item.output_path, item.status));
+                ui.label(format!(
+                    "#{} {} [{}]",
+                    item.id, item.output_path, item.status
+                ));
                 if !item.cancelled && ui.small_button("Cancel").clicked() {
                     item.cancelled = true;
                     item.status = "Cancelled".to_string();
                 }
             });
-            let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(240.0), 8.0), Sense::hover());
+            let (bar_rect, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width().min(240.0), 8.0),
+                Sense::hover(),
+            );
             paint_level_meter(ui.painter(), bar_rect, item.progress_0_to_1);
         }
     }
@@ -995,7 +1112,11 @@ impl PanelStates {
         session: &SharedProjectSession,
         autosave: Option<&mut AutosaveManager>,
     ) {
-        ui.label(egui::RichText::new("History & Snapshots").color(TEXT).strong());
+        ui.label(
+            egui::RichText::new("History & Snapshots")
+                .color(TEXT)
+                .strong(),
+        );
         ui.horizontal(|ui| {
             if ui.button("Undo").clicked() {
                 let _ = session.undo_as(EditActor::Human);
@@ -1045,7 +1166,10 @@ impl PanelStates {
             ui.separator();
             if ui.small_button("Save Disk Snapshot").clicked() {
                 let rev = session.events().timeline_revision();
-                if mgr.save_snapshot(timeline, rev, &self.snapshot_label).is_ok() {
+                if mgr
+                    .save_snapshot(timeline, rev, &self.snapshot_label)
+                    .is_ok()
+                {
                     if let Ok(list) = mgr.list_snapshots() {
                         self.disk_snapshots = list;
                     }

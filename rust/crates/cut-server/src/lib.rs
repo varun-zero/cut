@@ -43,6 +43,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use futures_util::SinkExt;
 use futures_util::StreamExt;
 use serde_json::json;
 use std::convert::Infallible;
@@ -54,7 +55,10 @@ use tokio_stream::wrappers::BroadcastStream;
 pub fn build_router(queue: Arc<RenderJobQueue>) -> Router {
     Router::new()
         .route("/health", get(health_handler))
-        .route("/api/v1/jobs", post(enqueue_job_handler).get(list_jobs_handler))
+        .route(
+            "/api/v1/jobs",
+            post(enqueue_job_handler).get(list_jobs_handler),
+        )
         .route("/api/v1/jobs/{id}", get(get_job_handler))
         .route("/api/v1/jobs/{id}/cancel", post(cancel_job_handler))
         .route("/api/v1/jobs/{id}/events", get(sse_job_events_handler))
@@ -68,7 +72,7 @@ pub async fn serve(listener: TcpListener, queue: Arc<RenderJobQueue>) -> std::io
     axum::serve(listener, app).await
 }
 
-fn check_bearer_auth(queue: &RenderJobQueue, headers: &HeaderMap) -> Result<(), Response> {
+fn check_bearer_auth(queue: &RenderJobQueue, headers: &HeaderMap) -> Result<(), Box<Response>> {
     let Some(expected) = queue.api_token() else {
         return Ok(());
     };
@@ -78,18 +82,20 @@ fn check_bearer_auth(queue: &RenderJobQueue, headers: &HeaderMap) -> Result<(), 
         .and_then(|s| s.strip_prefix("Bearer "));
     match provided {
         Some(token) if constant_time_eq(token.as_bytes(), expected.as_bytes()) => Ok(()),
-        _ => Err((
-            StatusCode::UNAUTHORIZED,
-            Json(json!({
-                "ok": false,
-                "error": {
-                    "code": "UNAUTHORIZED",
-                    "message": "Missing or invalid Bearer API token.",
-                    "fix_hint": "Send 'Authorization: Bearer <token>' matching the configured server token."
-                }
-            })),
-        )
-            .into_response()),
+        _ => Err(Box::new(
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({
+                    "ok": false,
+                    "error": {
+                        "code": "UNAUTHORIZED",
+                        "message": "Missing or invalid Bearer API token.",
+                        "fix_hint": "Send 'Authorization: Bearer <token>' matching the configured server token."
+                    }
+                })),
+            )
+                .into_response(),
+        )),
     }
 }
 
@@ -103,7 +109,7 @@ async fn enqueue_job_handler(
     Json(req): Json<RenderJobRequest>,
 ) -> Response {
     if let Err(resp) = check_bearer_auth(&queue, &headers) {
-        return resp;
+        return *resp;
     }
     match queue.enqueue(req) {
         Ok(record) => (StatusCode::ACCEPTED, Json(record)).into_response(),
@@ -127,7 +133,7 @@ async fn list_jobs_handler(
     headers: HeaderMap,
 ) -> Response {
     if let Err(resp) = check_bearer_auth(&queue, &headers) {
-        return resp;
+        return *resp;
     }
     Json(json!({ "jobs": queue.list_jobs() })).into_response()
 }
@@ -138,7 +144,7 @@ async fn get_job_handler(
     AxumPath(id): AxumPath<String>,
 ) -> Response {
     if let Err(resp) = check_bearer_auth(&queue, &headers) {
-        return resp;
+        return *resp;
     }
     match queue.get_job(&id) {
         Some(job) => (StatusCode::OK, Json(job)).into_response(),
@@ -152,7 +158,7 @@ async fn cancel_job_handler(
     AxumPath(id): AxumPath<String>,
 ) -> Response {
     if let Err(resp) = check_bearer_auth(&queue, &headers) {
-        return resp;
+        return *resp;
     }
     match queue.cancel_job(&id) {
         Ok(job) => (StatusCode::OK, Json(job)).into_response(),
@@ -171,7 +177,7 @@ async fn sse_job_events_handler(
     AxumPath(id): AxumPath<String>,
 ) -> Response {
     if let Err(resp) = check_bearer_auth(&queue, &headers) {
-        return resp;
+        return *resp;
     }
     let Some((snapshot, rx)) = queue.subscribe(&id) else {
         return not_found_response(&id);
@@ -192,7 +198,9 @@ async fn sse_job_events_handler(
 
     if initial_terminal {
         let once = futures_util::stream::once(async move { Ok::<Event, Infallible>(initial_ev) });
-        return Sse::new(once).keep_alive(KeepAlive::default()).into_response();
+        return Sse::new(once)
+            .keep_alive(KeepAlive::default())
+            .into_response();
     }
 
     let live = BroadcastStream::new(rx).filter_map(|res| async move {
@@ -206,8 +214,8 @@ async fn sse_job_events_handler(
             Err(_) => None,
         }
     });
-    let combined = futures_util::stream::once(async move { Ok::<Event, Infallible>(initial_ev) })
-        .chain(live);
+    let combined =
+        futures_util::stream::once(async move { Ok::<Event, Infallible>(initial_ev) }).chain(live);
 
     Sse::new(combined)
         .keep_alive(KeepAlive::default())
@@ -221,7 +229,7 @@ async fn ws_job_events_handler(
     ws: WebSocketUpgrade,
 ) -> Response {
     if let Err(resp) = check_bearer_auth(&queue, &headers) {
-        return resp;
+        return *resp;
     }
     let Some((snapshot, rx)) = queue.subscribe(&id) else {
         return not_found_response(&id);

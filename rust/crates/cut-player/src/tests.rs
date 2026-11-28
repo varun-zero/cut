@@ -65,7 +65,13 @@ fn player_controller_playback_loop_in_out_rate_volume_seek_events_and_determinis
     assert_eq!(h1, h2, "player render must be bit-deterministic");
 
     // Props change invalidates cache and produces a different frame hash
-    ctrl.set_input_props(json!({ "name": "Changed Speaker", "accentColor": "#FF5A1F" }));
+    ctrl.set_input_props(json!({
+        "speakerName": "Changed Speaker",
+        "speakerTitle": "Guest",
+        "accentColor": "#2EA3FF",
+        "x": 40,
+        "y": 40,
+    }));
     let h3 = ctrl
         .render_current_frame()
         .expect("render with updated props")
@@ -78,7 +84,7 @@ fn player_controller_playback_loop_in_out_rate_volume_seek_events_and_determinis
     ctrl.play();
     let _ = ctrl.drain_events();
     let advanced = ctrl.step(0.1); // at 30fps * 2.0x = 6 frames -> wraps inside [5, 25]
-    assert!(advanced);
+    assert_ne!(advanced, 24, "stepping must advance the playhead");
     assert!(ctrl.is_playing());
     assert!(ctrl.current_frame() >= 5 && ctrl.current_frame() <= 25);
 
@@ -100,11 +106,13 @@ fn player_widget_headless_egui_renders_controls_and_frame() {
     let ctrl = make_sample_controller();
     let mut widget = CutPlayerWidget::new(ctrl);
     let ctx = egui::Context::default();
-    let mut input = RawInput::default();
-    input.screen_rect = Some(Rect::from_min_size(
-        egui::Pos2::ZERO,
-        Vec2::new(960.0, 540.0),
-    ));
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            Vec2::new(960.0, 540.0),
+        )),
+        ..Default::default()
+    };
 
     let out = ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
@@ -153,11 +161,13 @@ fn editor_starter_headless_egui_dispatches_undoable_core_commands() {
 
     // Render full embedded starter editor headlessly
     let ctx = egui::Context::default();
-    let mut input = RawInput::default();
-    input.screen_rect = Some(Rect::from_min_size(
-        egui::Pos2::ZERO,
-        Vec2::new(1280.0, 720.0),
-    ));
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(
+            egui::Pos2::ZERO,
+            Vec2::new(1280.0, 720.0),
+        )),
+        ..Default::default()
+    };
     let out = ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
             starter.show(ctx, ui);

@@ -24,6 +24,15 @@ fn wasm_engine_commands_undo_redo_and_deterministic_frame_render() {
         .execute_core_command_json(&serde_json::to_string(&reg_cmd).unwrap())
         .unwrap();
 
+    let track_cmd = Command::AddTrack {
+        id: Some("v1".to_string()),
+        name: "Video 1".to_string(),
+        kind: cut_core::TrackKind::Video,
+    };
+    session
+        .execute_core_command_json(&serde_json::to_string(&track_cmd).unwrap())
+        .unwrap();
+
     let add_cmd = Command::AddClip {
         track_id: "v1".to_string(),
         asset_id: "a1".to_string(),
@@ -99,9 +108,7 @@ fn wasm_player_web_component_protocol_playback_seek_loop_and_events() {
     assert!(stepped.frame_hash.starts_with("0x"));
 
     // JSON wire protocol round-trip
-    let raw = session
-        .handle_json(r#"{"type":"seek","frame":4}"#)
-        .unwrap();
+    let raw = session.handle_json(r#"{"type":"seek","frame":4}"#).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(parsed["current_frame"], json!(4));
 
@@ -164,7 +171,10 @@ fn wasm_webcodecs_fmp4_muxer_h264_vp9_and_aac_box_structure_and_determinism() {
 
     let mp4_a = mux_a.finalize().unwrap();
     let mp4_b = mux_b.finalize().unwrap();
-    assert_eq!(mp4_a, mp4_b, "WebCodecs fMP4 output must be byte-deterministic");
+    assert_eq!(
+        mp4_a, mp4_b,
+        "WebCodecs fMP4 output must be byte-deterministic"
+    );
 
     let boxes = parse_mp4_top_level_boxes(&mp4_a).unwrap();
     let names: Vec<&str> = boxes.iter().map(|b| b.fourcc.as_str()).collect();

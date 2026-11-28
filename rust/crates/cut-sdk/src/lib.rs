@@ -20,10 +20,10 @@ pub use distributed::{
     compute_chunk_frames_sha256, estimate_distributed_cost, hmac_sha256_bytes,
     partition_frames_into_chunks, plan_distributed_render, render_media_distributed,
     AwsLambdaWorkerAdapter, ChunkRenderResult, ChunkSpec, CloudRunWorkerAdapter, CostEstimate,
-    DistributedAdapterKind, DistributedProgress, DistributedRenderConfig,
-    DistributedRenderOptions, DistributedRenderPlan, DistributedRenderReport, DistributedWorker,
-    DistributedWorkerError, DockerWorkerAdapter, LocalInProcessWorker, RetryPolicy,
-    VercelSandboxWorkerAdapter, WorkerInvocationSpec,
+    DistributedAdapterKind, DistributedProgress, DistributedRenderConfig, DistributedRenderOptions,
+    DistributedRenderPlan, DistributedRenderReport, DistributedWorker, DistributedWorkerError,
+    DockerWorkerAdapter, LocalInProcessWorker, RetryPolicy, VercelSandboxWorkerAdapter,
+    WorkerInvocationSpec,
 };
 
 use cut_audio::mixer::{mix_timeline, FileAudioSource};
@@ -228,17 +228,21 @@ pub fn select_composition(
 ) -> Result<SelectedComposition, SdkError> {
     let list = get_compositions(project, input_props)?;
     let chosen = match composition_id {
-        Some(target) => list.iter().find(|c| c.id == target).cloned().ok_or_else(|| {
-            let avail = list
-                .iter()
-                .map(|c| c.id.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
-            SdkError::CompositionNotFound {
-                id: target.to_string(),
-                available: avail,
-            }
-        })?,
+        Some(target) => list
+            .iter()
+            .find(|c| c.id == target)
+            .cloned()
+            .ok_or_else(|| {
+                let avail = list
+                    .iter()
+                    .map(|c| c.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                SdkError::CompositionNotFound {
+                    id: target.to_string(),
+                    available: avail,
+                }
+            })?,
         None => list
             .into_iter()
             .next()
@@ -350,7 +354,11 @@ pub fn render_still(options: &RenderStillOptions<'_>) -> Result<RenderStillResul
         );
         (w, h, scaled)
     } else {
-        (rendered.image.width, rendered.image.height, rendered.image.rgba)
+        (
+            rendered.image.width,
+            rendered.image.height,
+            rendered.image.rgba,
+        )
     };
 
     let sha = encode_still_rgba(
@@ -499,7 +507,11 @@ where
                 &mut assets,
                 None,
             )
-            .map_err(|e| MediaError::Ffmpeg(format!("Composition render error at frame {frame_idx}: {e}")))?;
+            .map_err(|e| {
+                MediaError::Ffmpeg(format!(
+                    "Composition render error at frame {frame_idx}: {e}"
+                ))
+            })?;
             Ok(rendered.image.rgba)
         },
         on_progress,
@@ -601,7 +613,9 @@ where
             let mut source = ProceduralFrameSource;
             let frame = guard
                 .render_frame(timeline, frame_idx, &mut source)
-                .map_err(|e| MediaError::Ffmpeg(format!("Compositor error at frame {frame_idx}: {e}")))?;
+                .map_err(|e| {
+                    MediaError::Ffmpeg(format!("Compositor error at frame {frame_idx}: {e}"))
+                })?;
             Ok(frame.frame.rgba)
         },
         on_progress,

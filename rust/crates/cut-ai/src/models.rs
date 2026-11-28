@@ -6,7 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// On-demand local AI model families managed by `ModelCache` (downloaded separately to keep binary small).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq, PartialOrd, Ord,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum AiModelKind {
     WhisperBase,
@@ -232,11 +234,7 @@ impl ModelCache {
 }
 
 fn validate_safe_filename(name: &str) -> Result<(), AiError> {
-    if name.trim().is_empty()
-        || name.contains('/')
-        || name.contains('\\')
-        || name.contains("..")
-    {
+    if name.trim().is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") {
         return Err(AiError::InvalidInput(format!(
             "Unsafe model filename '{name}'."
         )));

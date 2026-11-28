@@ -12,7 +12,7 @@ fn sample_project_files() -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     files.insert(
         "index.tsx".to_string(),
-        r#"
+        r##"
         import { AbsoluteFill, Composition, Still, useCurrentFrame, interpolate } from "cut";
 
         const Banner = (props) => {
@@ -45,7 +45,7 @@ fn sample_project_files() -> BTreeMap<String, String> {
                 />
             </>
         );
-        "#
+        "##
         .to_string(),
     );
     files
@@ -62,8 +62,8 @@ fn sdk_bundle_discover_select_and_render_still_determinism() {
     assert_eq!(comps[1].id, "DemoThumb");
     assert!(comps[1].is_still);
 
-    let selected = select_composition(&project, Some("DemoBanner"), &json!({ "bg": "#262626" }))
-        .unwrap();
+    let selected =
+        select_composition(&project, Some("DemoBanner"), &json!({ "bg": "#262626" })).unwrap();
     assert_eq!(selected.width, 64);
     assert_eq!(selected.height, 48);
     assert_eq!(selected.duration_in_frames, 6);
@@ -163,7 +163,10 @@ fn sdk_render_media_parallel_determinism_cache_and_cancel() {
         },
         |_| {},
     );
-    assert!(matches!(cancelled, Err(SdkError::Media(cut_media::MediaError::Cancelled))));
+    assert!(matches!(
+        cancelled,
+        Err(SdkError::Media(cut_media::MediaError::Cancelled))
+    ));
 }
 
 struct FlakyLocalWorker {
@@ -190,13 +193,11 @@ impl crate::DistributedWorker for FlakyLocalWorker {
         chunk: &crate::ChunkSpec,
     ) -> Result<crate::ChunkRenderResult, crate::DistributedWorkerError> {
         if chunk.chunk_index == self.fail_chunk {
-            let prev = self
-                .failures_remaining
-                .fetch_update(
-                    std::sync::atomic::Ordering::SeqCst,
-                    std::sync::atomic::Ordering::SeqCst,
-                    |cur| if cur > 0 { Some(cur - 1) } else { None },
-                );
+            let prev = self.failures_remaining.try_update(
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+                |cur| if cur > 0 { Some(cur - 1) } else { None },
+            );
             if prev.is_ok() {
                 return Err(crate::DistributedWorkerError::Retryable(
                     "Simulated transient worker timeout".to_string(),
@@ -322,7 +323,7 @@ fn sdk_distributed_chunk_stitch_matches_single_node_sha256_with_retries_and_canc
             cache: None,
             cancel: Some(&cancel),
         },
-        &crate::LocalInProcessWorker::new(project, "local-cancel"),
+        &crate::LocalInProcessWorker::new(Arc::clone(&project), "local-cancel"),
         |_| {},
     );
     assert!(matches!(
@@ -397,7 +398,9 @@ fn sdk_distributed_adapters_docker_lambda_cloud_run_vercel_and_cost_estimates() 
                 assert!(inv0.args.iter().any(|a| a == "0-59"));
             }
             crate::DistributedAdapterKind::AwsLambda => {
-                assert!(inv0.endpoint_or_command.contains("lambda.us-east-1.amazonaws.com"));
+                assert!(inv0
+                    .endpoint_or_command
+                    .contains("lambda.us-east-1.amazonaws.com"));
                 let auth = inv0.headers.get("Authorization").unwrap();
                 assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential="));
                 assert!(auth.contains("Signature="));
@@ -410,7 +413,9 @@ fn sdk_distributed_adapters_docker_lambda_cloud_run_vercel_and_cost_estimates() 
                 );
             }
             crate::DistributedAdapterKind::VercelSandbox => {
-                assert!(inv0.endpoint_or_command.contains("api.vercel.com/v1/sandboxes"));
+                assert!(inv0
+                    .endpoint_or_command
+                    .contains("api.vercel.com/v1/sandboxes"));
                 assert_eq!(
                     inv0.headers.get("X-Vercel-Region").map(String::as_str),
                     Some("iad1")
@@ -420,4 +425,3 @@ fn sdk_distributed_adapters_docker_lambda_cloud_run_vercel_and_cost_estimates() 
         }
     }
 }
-

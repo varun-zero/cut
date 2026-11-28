@@ -288,10 +288,9 @@ impl CutStudioApp {
     /// Copies a dropped or chosen external file into `<root_dir>/public/`, refreshes the asset
     /// list, and registers it via `Command::RegisterAsset` on `SharedProjectSession`.
     pub fn import_public_asset(&mut self, source_file: &Path) -> Result<PublicAssetEntry, String> {
-        let root = self
-            .root_dir
-            .clone()
-            .ok_or_else(|| "Studio project has no root_dir configured for public/ assets.".to_string())?;
+        let root = self.root_dir.clone().ok_or_else(|| {
+            "Studio project has no root_dir configured for public/ assets.".to_string()
+        })?;
         let public_dir = root.join("public");
         std::fs::create_dir_all(&public_dir)
             .map_err(|e| format!("Failed creating public/ directory: {e}"))?;
@@ -335,7 +334,9 @@ impl CutStudioApp {
                 duration_frames: self.out_frame.saturating_add(1).max(30),
                 width: self.active_meta().map_or(1920, |m| m.width),
                 height: self.active_meta().map_or(1080, |m| m.height),
-                fps: self.active_meta().map_or(30, |m| m.fps.round().max(1.0) as u32),
+                fps: self
+                    .active_meta()
+                    .map_or(30, |m| m.fps.round().max(1.0) as u32),
             },
             false,
             None,
@@ -355,7 +356,7 @@ impl CutStudioApp {
             return;
         };
         self.entry_path = proj.entry_path.clone();
-        if let Some(ref entry_src) = proj.source_files.get(&proj.entry_path) {
+        if let Some(entry_src) = proj.source_files.get(&proj.entry_path) {
             self.sequence_spans = extract_sequence_spans(entry_src);
         }
 
@@ -365,36 +366,33 @@ impl CutStudioApp {
             proj.root_dir.as_deref().map(Path::new),
             RuntimeConfig::default(),
         ) {
-            Ok(compiled) => {
-                match compiled.list_compositions(&self.active_props) {
-                    Ok(list) => {
-                        self.compositions = list;
-                        if self.active_export_id.is_none()
-                            || !self
-                                .compositions
-                                .iter()
-                                .any(|m| Some(m.id.as_str()) == self.active_export_id.as_deref())
-                        {
-                            self.active_export_id =
-                                self.compositions.first().map(|m| m.id.clone());
-                        }
-                        if let Some(meta) = self.active_meta().cloned() {
-                            self.out_frame = meta.duration_in_frames.saturating_sub(1);
-                            self.in_frame = self.in_frame.min(self.out_frame);
-                            self.current_frame = self.current_frame.min(self.out_frame);
-                            if self.active_props.as_object().is_some_and(Map::is_empty) {
-                                self.active_props = meta.default_props.clone();
-                            }
-                        }
-                        self.compiled_cache = Some(compiled);
-                        self.last_error_overlay = None;
-                        self.last_rendered_key = None;
+            Ok(compiled) => match compiled.list_compositions(&self.active_props) {
+                Ok(list) => {
+                    self.compositions = list;
+                    if self.active_export_id.is_none()
+                        || !self
+                            .compositions
+                            .iter()
+                            .any(|m| Some(m.id.as_str()) == self.active_export_id.as_deref())
+                    {
+                        self.active_export_id = self.compositions.first().map(|m| m.id.clone());
                     }
-                    Err(err) => {
-                        self.last_error_overlay = Some(err.to_string());
+                    if let Some(meta) = self.active_meta().cloned() {
+                        self.out_frame = meta.duration_in_frames.saturating_sub(1);
+                        self.in_frame = self.in_frame.min(self.out_frame);
+                        self.current_frame = self.current_frame.min(self.out_frame);
+                        if self.active_props.as_object().is_some_and(Map::is_empty) {
+                            self.active_props = meta.default_props.clone();
+                        }
                     }
+                    self.compiled_cache = Some(compiled);
+                    self.last_error_overlay = None;
+                    self.last_rendered_key = None;
                 }
-            }
+                Err(err) => {
+                    self.last_error_overlay = Some(err.to_string());
+                }
+            },
             Err(err) => {
                 self.last_error_overlay = Some(err.to_string());
             }
@@ -486,7 +484,12 @@ impl CutStudioApp {
 
     /// Selects a composition by export ID and resets props/in-out range to that composition's defaults.
     pub fn select_composition(&mut self, export_id: &str) {
-        if let Some(meta) = self.compositions.iter().find(|c| c.id == export_id).cloned() {
+        if let Some(meta) = self
+            .compositions
+            .iter()
+            .find(|c| c.id == export_id)
+            .cloned()
+        {
             self.active_export_id = Some(meta.id.clone());
             self.active_props = meta.default_props.clone();
             self.in_frame = 0;
@@ -532,12 +535,9 @@ impl CutStudioApp {
             .and_then(|c| c.source_files.get(&self.entry_path))
             .cloned()
             .ok_or_else(|| "Entry source file not found in session.".to_string())?;
-        let updated = write_back_default_props(
-            &src,
-            self.active_export_id.as_deref(),
-            &self.active_props,
-        )
-        .map_err(|e| e.to_string())?;
+        let updated =
+            write_back_default_props(&src, self.active_export_id.as_deref(), &self.active_props)
+                .map_err(|e| e.to_string())?;
         self.commit_entry_source_update(updated.clone())?;
         self.last_status_message = Some("Wrote active props back to defaultProps in source".into());
         Ok(updated)
@@ -558,13 +558,9 @@ impl CutStudioApp {
             .and_then(|c| c.source_files.get(&self.entry_path))
             .cloned()
             .ok_or_else(|| "Entry source file not found in session.".to_string())?;
-        let updated = write_back_sequence_timing(
-            &src,
-            sequence_index,
-            new_from,
-            new_duration_in_frames,
-        )
-        .map_err(|e| e.to_string())?;
+        let updated =
+            write_back_sequence_timing(&src, sequence_index, new_from, new_duration_in_frames)
+                .map_err(|e| e.to_string())?;
         self.commit_entry_source_update(updated.clone())?;
         self.last_status_message = Some(format!(
             "Updated Sequence #{sequence_index}: from={new_from}, duration={new_duration_in_frames:?}"
@@ -642,7 +638,11 @@ impl CutStudioApp {
             return;
         }
         self.fractional_frame_accum -= delta as f64;
-        let span = self.out_frame.saturating_sub(self.in_frame).saturating_add(1).max(1);
+        let span = self
+            .out_frame
+            .saturating_sub(self.in_frame)
+            .saturating_add(1)
+            .max(1);
         let next = self.current_frame.saturating_add(delta);
         if next > self.out_frame {
             if self.looping {
@@ -737,10 +737,8 @@ impl CutStudioApp {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("CUT STUDIO").strong().color(TEXT));
                         ui.separator();
-                        let active_label = self
-                            .active_export_id
-                            .as_deref()
-                            .unwrap_or("No Composition");
+                        let active_label =
+                            self.active_export_id.as_deref().unwrap_or("No Composition");
                         ui.label(RichText::new(active_label).color(TEXT_DIM));
                         ui.separator();
 
@@ -844,10 +842,7 @@ impl CutStudioApp {
         // Group compositions by Folder path
         let mut by_folder: BTreeMap<String, Vec<CompositionMeta>> = BTreeMap::new();
         for comp in &self.compositions {
-            let folder = comp
-                .folder
-                .clone()
-                .unwrap_or_else(|| "Root".to_string());
+            let folder = comp.folder.clone().unwrap_or_else(|| "Root".to_string());
             by_folder.entry(folder).or_default().push(comp.clone());
         }
 
@@ -860,10 +855,7 @@ impl CutStudioApp {
                 } else {
                     format!("▾ {folder}")
                 };
-                if ui
-                    .button(RichText::new(header).color(TEXT_DIM))
-                    .clicked()
-                {
+                if ui.button(RichText::new(header).color(TEXT_DIM)).clicked() {
                     if collapsed {
                         self.collapsed_folders.remove(&folder);
                     } else {
@@ -872,13 +864,15 @@ impl CutStudioApp {
                 }
                 if !collapsed {
                     for comp in items {
-                        let is_selected = self.active_export_id.as_deref() == Some(comp.id.as_str());
+                        let is_selected =
+                            self.active_export_id.as_deref() == Some(comp.id.as_str());
                         let tag = if comp.is_still { "Still" } else { "Comp" };
                         let label = format!(
                             "  [{tag}] {} ({}x{}, {}f)",
                             comp.id, comp.width, comp.height, comp.duration_in_frames
                         );
-                        let text = RichText::new(label).color(if is_selected { TEXT } else { TEXT_DIM });
+                        let text =
+                            RichText::new(label).color(if is_selected { TEXT } else { TEXT_DIM });
                         let resp = ui.selectable_label(is_selected, text);
                         if resp.clicked() {
                             select_target = Some(comp.id.clone());
@@ -930,9 +924,9 @@ impl CutStudioApp {
         }
 
         // Compute letterboxed composition canvas rect
-        let (comp_w, comp_h) = self
-            .active_meta()
-            .map_or((1920.0f32, 1080.0f32), |m| (m.width as f32, m.height as f32));
+        let (comp_w, comp_h) = self.active_meta().map_or((1920.0f32, 1080.0f32), |m| {
+            (m.width as f32, m.height as f32)
+        });
         let pad = if self.show_rulers { 24.0 } else { 8.0 };
         let inner = viewport_rect.shrink(pad);
         let fit = (inner.width() / comp_w.max(1.0)).min(inner.height() / comp_h.max(1.0));
@@ -964,7 +958,7 @@ impl CutStudioApp {
         painter.rect_stroke(
             canvas_rect,
             CornerRadius::same(2),
-            Stroke::new(1.0, LINE),
+            Stroke::new(1.0_f32, LINE),
             egui::StrokeKind::Outside,
         );
 
@@ -984,12 +978,24 @@ impl CutStudioApp {
         if self.show_guides {
             let c = canvas_rect.center();
             painter.line_segment(
-                [Pos2::new(c.x, canvas_rect.top()), Pos2::new(c.x, canvas_rect.bottom())],
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x8F, 0x8F, 0x8F, 80)),
+                [
+                    Pos2::new(c.x, canvas_rect.top()),
+                    Pos2::new(c.x, canvas_rect.bottom()),
+                ],
+                Stroke::new(
+                    1.0_f32,
+                    Color32::from_rgba_unmultiplied(0x8F, 0x8F, 0x8F, 80),
+                ),
             );
             painter.line_segment(
-                [Pos2::new(canvas_rect.left(), c.y), Pos2::new(canvas_rect.right(), c.y)],
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(0x8F, 0x8F, 0x8F, 80)),
+                [
+                    Pos2::new(canvas_rect.left(), c.y),
+                    Pos2::new(canvas_rect.right(), c.y),
+                ],
+                Stroke::new(
+                    1.0_f32,
+                    Color32::from_rgba_unmultiplied(0x8F, 0x8F, 0x8F, 80),
+                ),
             );
         }
 
@@ -1020,13 +1026,16 @@ impl CutStudioApp {
                 Sense::drag(),
             );
             painter.circle_filled(handle_pos, 6.5, ACCENT);
-            painter.circle_stroke(handle_pos, 6.5, Stroke::new(1.5, TEXT));
+            painter.circle_stroke(handle_pos, 6.5, Stroke::new(1.5_f32, TEXT));
             if handle_resp.dragged() {
                 let d = handle_resp.drag_delta();
-                let new_x = (px + f64::from(d.x) / f64::from(canvas_rect.width().max(1.0)) * f64::from(comp_w))
-                    .round();
-                let new_y = (py + f64::from(d.y) / f64::from(canvas_rect.height().max(1.0)) * f64::from(comp_h))
-                    .round();
+                let new_x = (px
+                    + f64::from(d.x) / f64::from(canvas_rect.width().max(1.0)) * f64::from(comp_w))
+                .round();
+                let new_y = (py
+                    + f64::from(d.y) / f64::from(canvas_rect.height().max(1.0))
+                        * f64::from(comp_h))
+                .round();
                 if let Some(obj) = self.active_props.as_object_mut() {
                     obj.insert(kx.to_string(), json!(new_x));
                     obj.insert(ky.to_string(), json!(new_y));
@@ -1045,7 +1054,7 @@ impl CutStudioApp {
             painter.rect_stroke(
                 overlay_rect,
                 CornerRadius::same(CONTROL_RADIUS),
-                Stroke::new(1.5, ACCENT),
+                Stroke::new(1.5_f32, ACCENT),
                 egui::StrokeKind::Inside,
             );
             painter.text(
@@ -1069,10 +1078,16 @@ impl CutStudioApp {
         let total = self
             .active_meta()
             .map_or(90u64, |m| m.duration_in_frames.max(1));
-        let fps = self.active_meta().map_or(30u32, |m| m.fps.round().max(1.0) as u32);
+        let fps = self
+            .active_meta()
+            .map_or(30u32, |m| m.fps.round().max(1.0) as u32);
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new("In-Composition Timeline").strong().color(TEXT));
+            ui.label(
+                RichText::new("In-Composition Timeline")
+                    .strong()
+                    .color(TEXT),
+            );
             ui.separator();
             ui.label(RichText::new("In:").color(TEXT_DIM));
             let mut in_f = self.in_frame as i64;
@@ -1164,8 +1179,12 @@ impl CutStudioApp {
                 bar_rect,
                 CornerRadius::same(CLIP_RADIUS),
                 Stroke::new(
-                    if selected { 1.5 } else { 1.0 },
-                    if selected { ACCENT } else { clip_border_color(CLIP_COMP) },
+                    if selected { 1.5_f32 } else { 1.0_f32 },
+                    if selected {
+                        ACCENT
+                    } else {
+                        clip_border_color(CLIP_COMP)
+                    },
                 ),
                 egui::StrokeKind::Inside,
             );
@@ -1186,7 +1205,8 @@ impl CutStudioApp {
                 self.selected_sequence_index = Some(span.index);
             }
             if bar_resp.drag_stopped() {
-                let delta_frames = (bar_resp.drag_delta().x / px_per_frame.max(0.01)).round() as i64;
+                let delta_frames =
+                    (bar_resp.drag_delta().x / px_per_frame.max(0.01)).round() as i64;
                 if delta_frames != 0 {
                     pending_seq_edit = Some((
                         span.index,
@@ -1210,21 +1230,23 @@ impl CutStudioApp {
                 ui.add_space(GUTTER_F32 * 0.5);
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(format!(
-                            "Selected Sequence #{}:",
-                            span.index
-                        ))
-                        .color(TEXT_DIM),
+                        RichText::new(format!("Selected Sequence #{}:", span.index))
+                            .color(TEXT_DIM),
                     );
                     let mut from_val = span.from;
                     let mut dur_val = span.duration_in_frames.unwrap_or(total) as i64;
                     let mut changed = false;
                     ui.label("from");
-                    changed |= ui.add(egui::DragValue::new(&mut from_val).range(0..=100_000)).changed();
+                    changed |= ui
+                        .add(egui::DragValue::new(&mut from_val).range(0..=100_000))
+                        .changed();
                     ui.label("durationInFrames");
-                    changed |= ui.add(egui::DragValue::new(&mut dur_val).range(1..=100_000)).changed();
+                    changed |= ui
+                        .add(egui::DragValue::new(&mut dur_val).range(1..=100_000))
+                        .changed();
                     if changed {
-                        pending_seq_edit = Some((span.index, from_val, Some(dur_val.max(1) as u64)));
+                        pending_seq_edit =
+                            Some((span.index, from_val, Some(dur_val.max(1) as u64)));
                     }
                 });
             }
@@ -1264,31 +1286,33 @@ impl CutStudioApp {
         let schema = self.active_meta().and_then(|m| m.schema.clone());
         let mut changed = false;
 
-        egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-            if let Some(ref sch) = schema {
-                if let Some(props_obj) = sch.get("properties").and_then(Value::as_object) {
-                    if !self.active_props.is_object() {
-                        self.active_props = Value::Object(Map::new());
-                    }
-                    if let Some(map) = self.active_props.as_object_mut() {
-                        for (key, field_schema) in props_obj {
-                            let val = map.entry(key.clone()).or_insert_with(|| {
-                                default_value_for_schema(field_schema)
-                            });
-                            if render_schema_field_control(ui, key, val, field_schema) {
-                                changed = true;
+        egui::ScrollArea::vertical()
+            .max_height(420.0)
+            .show(ui, |ui| {
+                if let Some(ref sch) = schema {
+                    if let Some(props_obj) = sch.get("properties").and_then(Value::as_object) {
+                        if !self.active_props.is_object() {
+                            self.active_props = Value::Object(Map::new());
+                        }
+                        if let Some(map) = self.active_props.as_object_mut() {
+                            for (key, field_schema) in props_obj {
+                                let val = map
+                                    .entry(key.clone())
+                                    .or_insert_with(|| default_value_for_schema(field_schema));
+                                if render_schema_field_control(ui, key, val, field_schema) {
+                                    changed = true;
+                                }
                             }
                         }
                     }
-                }
-            } else if let Some(map) = self.active_props.as_object_mut() {
-                for (key, val) in map.iter_mut() {
-                    if render_untyped_prop_control(ui, key, val) {
-                        changed = true;
+                } else if let Some(map) = self.active_props.as_object_mut() {
+                    for (key, val) in map.iter_mut() {
+                        if render_untyped_prop_control(ui, key, val) {
+                            changed = true;
+                        }
                     }
                 }
-            }
-        });
+            });
 
         if changed {
             let _ = self.commit_props_to_session();
@@ -1346,7 +1370,11 @@ impl CutStudioApp {
     }
 
     fn render_template_gallery(&mut self, ui: &mut Ui) {
-        ui.label(RichText::new("Built-in Template Gallery (13)").strong().color(TEXT));
+        ui.label(
+            RichText::new("Built-in Template Gallery (13)")
+                .strong()
+                .color(TEXT),
+        );
         ui.separator();
         let mut to_load: Option<String> = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -1424,9 +1452,9 @@ fn default_value_for_schema(schema: &Value) -> Value {
         "array" => json!([]),
         "object" => json!({}),
         "matrix2d" => json!([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
-        "matrix3d" => json!([
-            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0
-        ]),
+        "matrix3d" => {
+            json!([1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0])
+        }
         _ => Value::Null,
     }
 }
@@ -1442,7 +1470,9 @@ fn render_schema_field_control(
         ui.horizontal(|ui| {
             ui.label(RichText::new(label).color(TEXT_DIM));
             for opt in enum_vals {
-                let text = opt.as_str().map_or_else(|| opt.to_string(), ToString::to_string);
+                let text = opt
+                    .as_str()
+                    .map_or_else(|| opt.to_string(), ToString::to_string);
                 if ui.selectable_label(value == opt, text).clicked() {
                     *value = opt.clone();
                     changed = true;
@@ -1470,7 +1500,11 @@ fn render_schema_field_control(
         return changed;
     }
 
-    if kind == "matrix2d" || custom == Some("matrix2d") || kind == "matrix3d" || custom == Some("matrix3d") {
+    if kind == "matrix2d"
+        || custom == Some("matrix2d")
+        || kind == "matrix3d"
+        || custom == Some("matrix3d")
+    {
         ui.label(RichText::new(format!("{label} (matrix)")).color(TEXT_DIM));
         if let Some(arr) = value.as_array_mut() {
             ui.horizontal_wrapped(|ui| {
@@ -1498,24 +1532,42 @@ fn render_schema_field_control(
             });
         }
         "number" => {
-            let min = schema.get("minimum").and_then(Value::as_f64).unwrap_or(-10_000.0);
-            let max = schema.get("maximum").and_then(Value::as_f64).unwrap_or(10_000.0);
+            let min = schema
+                .get("minimum")
+                .and_then(Value::as_f64)
+                .unwrap_or(-10_000.0);
+            let max = schema
+                .get("maximum")
+                .and_then(Value::as_f64)
+                .unwrap_or(10_000.0);
             let mut n = value.as_f64().unwrap_or(0.0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(label).color(TEXT_DIM));
-                if ui.add(egui::DragValue::new(&mut n).range(min..=max).speed(1.0)).changed() {
+                if ui
+                    .add(egui::DragValue::new(&mut n).range(min..=max).speed(1.0))
+                    .changed()
+                {
                     *value = json!(n);
                     changed = true;
                 }
             });
         }
         "integer" => {
-            let min = schema.get("minimum").and_then(Value::as_i64).unwrap_or(-10_000);
-            let max = schema.get("maximum").and_then(Value::as_i64).unwrap_or(10_000);
+            let min = schema
+                .get("minimum")
+                .and_then(Value::as_i64)
+                .unwrap_or(-10_000);
+            let max = schema
+                .get("maximum")
+                .and_then(Value::as_i64)
+                .unwrap_or(10_000);
             let mut n = value.as_i64().unwrap_or(0);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(label).color(TEXT_DIM));
-                if ui.add(egui::DragValue::new(&mut n).range(min..=max)).changed() {
+                if ui
+                    .add(egui::DragValue::new(&mut n).range(min..=max))
+                    .changed()
+                {
                     *value = json!(n);
                     changed = true;
                 }

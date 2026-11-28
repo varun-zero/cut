@@ -17,10 +17,7 @@ fn map_py_err(err: BindingError) -> PyErr {
 
 #[pyfunction]
 #[pyo3(signature = (entry_path, virtual_files = None))]
-fn bundle(
-    entry_path: String,
-    virtual_files: Option<BTreeMap<String, String>>,
-) -> PyResult<String> {
+fn bundle(entry_path: String, virtual_files: Option<BTreeMap<String, String>>) -> PyResult<String> {
     let info = BundleRegistry::global()
         .bundle(BundleRequest {
             entry_path,

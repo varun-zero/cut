@@ -100,7 +100,8 @@ pub fn parse_ffprobe_json(json_str: &str) -> Result<DetailedMediaProbe, MediaErr
             .unwrap_or("30/1"),
     )
     .unwrap_or(avg_fps);
-    let is_vfr = avg_fps > 0.0 && nominal_fps > 0.0 && ((avg_fps - nominal_fps).abs() / nominal_fps) > 0.02;
+    let is_vfr =
+        avg_fps > 0.0 && nominal_fps > 0.0 && ((avg_fps - nominal_fps).abs() / nominal_fps) > 0.02;
 
     let rotation_deg = extract_rotation_degrees(video);
     let (display_width, display_height) = if rotation_deg == 90 || rotation_deg == 270 {
@@ -116,9 +117,11 @@ pub fn parse_ffprobe_json(json_str: &str) -> Result<DetailedMediaProbe, MediaErr
         .to_string();
     let bit_depth = infer_bit_depth(
         &pixel_format,
-        video
-            .get("bits_per_raw_sample")
-            .and_then(|v| v.as_str().and_then(|s| s.parse::<u8>().ok()).or_else(|| v.as_u64().map(|n| n as u8))),
+        video.get("bits_per_raw_sample").and_then(|v| {
+            v.as_str()
+                .and_then(|s| s.parse::<u8>().ok())
+                .or_else(|| v.as_u64().map(|n| n as u8))
+        }),
     );
     let has_alpha = pixel_format_has_alpha(&pixel_format);
 
@@ -209,7 +212,7 @@ pub fn parse_ffprobe_json(json_str: &str) -> Result<DetailedMediaProbe, MediaErr
 pub fn build_import_normalization_filters(
     probe: &DetailedMediaProbe,
     target_fps: Option<u32>,
-    preserve_alpha: bool,
+    _preserve_alpha: bool,
 ) -> Vec<String> {
     let mut filters = Vec::new();
     if probe.is_interlaced {
@@ -227,13 +230,12 @@ pub fn build_import_normalization_filters(
         filters.push(format!("fps={fps}"));
     }
     if probe.is_hdr {
-        filters.push("zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable,zscale=t=bt709:m=bt709:r=tv".to_string());
+        filters.push(
+            "zscale=t=linear:npl=100,format=gbrpf32le,tonemap=hable,zscale=t=bt709:m=bt709:r=tv"
+                .to_string(),
+        );
     }
-    if preserve_alpha && probe.has_alpha {
-        filters.push("format=rgba".to_string());
-    } else {
-        filters.push("format=rgba".to_string());
-    }
+    filters.push("format=rgba".to_string());
     filters
 }
 

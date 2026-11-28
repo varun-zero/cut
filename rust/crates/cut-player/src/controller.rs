@@ -367,7 +367,8 @@ impl PlayerController {
             if self.looping {
                 let wrapped = self.in_frame + ((candidate - self.in_frame) % span);
                 self.current_frame = wrapped;
-                self.events.push(PlayerEvent::FrameUpdate { frame: wrapped });
+                self.events
+                    .push(PlayerEvent::FrameUpdate { frame: wrapped });
             } else {
                 self.current_frame = self.out_frame;
                 self.is_playing = false;
@@ -399,53 +400,51 @@ impl PlayerController {
             "{}:{}:{}:{}",
             self.meta.id, self.current_frame, self.max_preview_dim, props_key
         );
-        if self.cached_key.as_deref() == Some(cache_key.as_str()) && self.cached_frame.is_some() {
-            return Ok(self
-                .cached_frame
-                .as_ref()
-                .expect("cached frame checked above"));
-        }
+        let needs_render =
+            self.cached_key.as_deref() != Some(cache_key.as_str()) || self.cached_frame.is_none();
 
-        let max_side = self.meta.width.max(self.meta.height).max(1);
-        let scale = if max_side > self.max_preview_dim {
-            f64::from(self.max_preview_dim) / f64::from(max_side)
-        } else {
-            1.0
-        };
-        let pw = ((f64::from(self.meta.width) * scale).round() as u32).max(16);
-        let ph = ((f64::from(self.meta.height) * scale).round() as u32).max(16);
-        let cfg = VideoConfig {
-            id: self.meta.id.clone(),
-            width: pw,
-            height: ph,
-            fps: self.meta.fps,
-            duration_in_frames: self.meta.duration_in_frames,
-        };
-        let rendered = render_compiled_frame(
-            &self.compiled,
-            &CompiledFrameParams {
-                composition_id: self.composition_id.as_deref(),
+        if needs_render {
+            let max_side = self.meta.width.max(self.meta.height).max(1);
+            let scale = if max_side > self.max_preview_dim {
+                f64::from(self.max_preview_dim) / f64::from(max_side)
+            } else {
+                1.0
+            };
+            let pw = ((f64::from(self.meta.width) * scale).round() as u32).max(16);
+            let ph = ((f64::from(self.meta.height) * scale).round() as u32).max(16);
+            let cfg = VideoConfig {
+                id: self.meta.id.clone(),
+                width: pw,
+                height: ph,
+                fps: self.meta.fps,
+                duration_in_frames: self.meta.duration_in_frames,
+            };
+            let rendered = render_compiled_frame(
+                &self.compiled,
+                &CompiledFrameParams {
+                    composition_id: self.composition_id.as_deref(),
+                    frame: self.current_frame,
+                    input_props: &self.input_props,
+                    config_override: Some(&cfg),
+                },
+                &mut self.fonts,
+                &mut self.prefetch,
+                None,
+            )?;
+            let hash = rgba_hash(&rendered.image);
+            self.cached_frame = Some(RenderedFrameSnapshot {
                 frame: self.current_frame,
-                input_props: &self.input_props,
-                config_override: Some(&cfg),
-            },
-            &mut self.fonts,
-            &mut self.prefetch,
-            None,
-        )?;
-        let hash = rgba_hash(&rendered.image);
-        self.cached_frame = Some(RenderedFrameSnapshot {
-            frame: self.current_frame,
-            width: rendered.image.width,
-            height: rendered.image.height,
-            rgba: rendered.image.rgba,
-            hash,
-        });
-        self.cached_key = Some(cache_key);
+                width: rendered.image.width,
+                height: rendered.image.height,
+                rgba: rendered.image.rgba,
+                hash,
+            });
+            self.cached_key = Some(cache_key);
+        }
         Ok(self
             .cached_frame
             .as_ref()
-            .expect("cached frame just inserted"))
+            .expect("cached frame initialized above"))
     }
 }
 

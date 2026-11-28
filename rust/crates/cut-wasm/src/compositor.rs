@@ -125,25 +125,25 @@ impl WebGpuLayerUniform {
     #[must_use]
     pub fn to_wgsl_bytes(&self) -> [u8; 64] {
         let mut out = [0u8; 64];
+        let floats = [
+            self.canvas_width,
+            self.canvas_height,
+            self.rect_x,
+            self.rect_y,
+            self.rect_w,
+            self.rect_h,
+            self.opacity,
+        ];
         let mut offset = 0usize;
-        let mut push_f32 = |v: f32| {
+        for v in floats {
             out[offset..offset + 4].copy_from_slice(&v.to_le_bytes());
             offset += 4;
-        };
-        push_f32(self.canvas_width);
-        push_f32(self.canvas_height);
-        push_f32(self.rect_x);
-        push_f32(self.rect_y);
-        push_f32(self.rect_w);
-        push_f32(self.rect_h);
-        push_f32(self.opacity);
+        }
         out[offset..offset + 4].copy_from_slice(&self.blend_mode.to_le_bytes());
         offset += 4;
-        for c in self.color_rgba {
-            push_f32(c);
-        }
-        for c in self.accent_rgba {
-            push_f32(c);
+        for c in self.color_rgba.iter().chain(self.accent_rgba.iter()) {
+            out[offset..offset + 4].copy_from_slice(&c.to_le_bytes());
+            offset += 4;
         }
         out
     }
@@ -176,16 +176,18 @@ pub fn render_timeline_frame_rgba(
 
     // Background neutral `#0B0B0B` in linear light.
     let bg_lin = srgb_u8_to_linear(0x0B);
-    for px in &mut lin_buf {
-        *px = [bg_lin, bg_lin, bg_lin, 1.0];
-    }
+    lin_buf.fill([bg_lin, bg_lin, bg_lin, 1.0]);
 
     // Collect visual tracks bottom-to-top.
     let mut visual_tracks: Vec<&str> = timeline
         .tracks
         .iter()
         .filter(|t| {
-            !t.muted && matches!(t.kind, TrackKind::Video | TrackKind::Overlay | TrackKind::Comp)
+            !t.muted
+                && matches!(
+                    t.kind,
+                    TrackKind::Video | TrackKind::Overlay | TrackKind::Comp
+                )
         })
         .map(|t| t.id.as_str())
         .collect();
@@ -199,9 +201,7 @@ pub fn render_timeline_frame_rgba(
         let active_clips: Vec<&Clip> = timeline
             .clips
             .iter()
-            .filter(|c| {
-                c.track_id == *track_id && frame >= c.start_frame && frame < c.end_frame()
-            })
+            .filter(|c| c.track_id == *track_id && frame >= c.start_frame && frame < c.end_frame())
             .collect();
 
         for clip in active_clips {
@@ -210,18 +210,16 @@ pub fn render_timeline_frame_rgba(
             let mut opacity = tf.opacity.clamp(0.0, 1.0) as f32;
 
             // Honor transition-in / transition-out fade envelope deterministically.
-            if let Some(ref tr_in) = clip.transition_in {
-                if tr_in.duration_frames > 0 && local_frame < tr_in.duration_frames {
-                    let t = (local_frame as f32 + 0.5) / (tr_in.duration_frames as f32);
-                    opacity *= t.clamp(0.0, 1.0);
-                }
+            let tr_in = &clip.transition_in;
+            if tr_in.duration_frames > 0 && local_frame < tr_in.duration_frames {
+                let t = (local_frame as f32 + 0.5) / (tr_in.duration_frames as f32);
+                opacity *= t.clamp(0.0, 1.0);
             }
-            if let Some(ref tr_out) = clip.transition_out {
-                let remaining = clip.duration_frames.saturating_sub(local_frame);
-                if tr_out.duration_frames > 0 && remaining <= tr_out.duration_frames {
-                    let t = (remaining as f32 - 0.5) / (tr_out.duration_frames as f32);
-                    opacity *= t.clamp(0.0, 1.0);
-                }
+            let tr_out = &clip.transition_out;
+            let remaining = clip.duration_frames.saturating_sub(local_frame);
+            if tr_out.duration_frames > 0 && remaining <= tr_out.duration_frames {
+                let t = (remaining as f32 - 0.5) / (tr_out.duration_frames as f32);
+                opacity *= t.clamp(0.0, 1.0);
             }
             if opacity <= 1e-4 {
                 continue;

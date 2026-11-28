@@ -530,14 +530,10 @@ fn query_input_schema(name: &str) -> Value {
         "render_still" => {
             serde_json::to_value(schemars::schema_for!(RenderStillArgs)).unwrap_or(Value::Null)
         }
-        "render" => {
-            serde_json::to_value(schemars::schema_for!(RenderCompositionArgs))
-                .unwrap_or(Value::Null)
-        }
-        "export_interchange" => {
-            serde_json::to_value(schemars::schema_for!(ExportInterchangeArgs))
-                .unwrap_or(Value::Null)
-        }
+        "render" => serde_json::to_value(schemars::schema_for!(RenderCompositionArgs))
+            .unwrap_or(Value::Null),
+        "export_interchange" => serde_json::to_value(schemars::schema_for!(ExportInterchangeArgs))
+            .unwrap_or(Value::Null),
         "select_track_forward" => {
             serde_json::to_value(schemars::schema_for!(SelectTrackForwardArgs))
                 .unwrap_or(Value::Null)
@@ -579,10 +575,8 @@ fn query_input_schema(name: &str) -> Value {
 
 fn macro_input_schema(name: &str) -> Value {
     match name {
-        "import_interchange" => {
-            serde_json::to_value(schemars::schema_for!(ImportInterchangeArgs))
-                .unwrap_or(Value::Null)
-        }
+        "import_interchange" => serde_json::to_value(schemars::schema_for!(ImportInterchangeArgs))
+            .unwrap_or(Value::Null),
         "instantiate_template" => {
             serde_json::to_value(schemars::schema_for!(InstantiateTemplateArgs))
                 .unwrap_or(Value::Null)
@@ -590,10 +584,8 @@ fn macro_input_schema(name: &str) -> Value {
         "auto_captions" => {
             serde_json::to_value(schemars::schema_for!(AutoCaptionsArgs)).unwrap_or(Value::Null)
         }
-        "remove_filler_words" => {
-            serde_json::to_value(schemars::schema_for!(RemoveFillerWordsArgs))
-                .unwrap_or(Value::Null)
-        }
+        "remove_filler_words" => serde_json::to_value(schemars::schema_for!(RemoveFillerWordsArgs))
+            .unwrap_or(Value::Null),
         "auto_reframe" => {
             serde_json::to_value(schemars::schema_for!(AutoReframeArgs)).unwrap_or(Value::Null)
         }
@@ -2181,10 +2173,7 @@ pub fn handle_rpc_with_policy(
                     );
                 }
             };
-            let export_id = args
-                .export_id
-                .as_deref()
-                .or(proj.composition_id.as_deref());
+            let export_id = args.export_id.as_deref().or(proj.composition_id.as_deref());
             let comps = match compiled.list_compositions(&proj.props) {
                 Ok(c) => c,
                 Err(e) => {
@@ -2277,10 +2266,7 @@ pub fn handle_rpc_with_policy(
                 );
             };
             let props = args.props.as_ref().unwrap_or(&proj.props);
-            let export_id = args
-                .export_id
-                .as_deref()
-                .or(proj.composition_id.as_deref());
+            let export_id = args.export_id.as_deref().or(proj.composition_id.as_deref());
             let cfg_override = match (args.width, args.height) {
                 (Some(w), Some(h)) => Some(VideoConfig {
                     id: export_id.unwrap_or(&proj.id).to_string(),
@@ -2381,10 +2367,7 @@ pub fn handle_rpc_with_policy(
             };
             let step = args.every_nth_frame.unwrap_or(1).max(1);
             let props = args.props.as_ref().unwrap_or(&proj.props);
-            let export_id = args
-                .export_id
-                .as_deref()
-                .or(proj.composition_id.as_deref());
+            let export_id = args.export_id.as_deref().or(proj.composition_id.as_deref());
             let compiled = match CompiledComposition::from_virtual_files(
                 &proj.entry_path,
                 &proj.source_files,
@@ -2781,7 +2764,9 @@ pub fn handle_rpc_with_policy(
                     ),
                 );
             };
-            let comp_id = args.id.unwrap_or_else(|| format!("tpl_{}", tpl.id.replace('-', "_")));
+            let comp_id = args
+                .id
+                .unwrap_or_else(|| format!("tpl_{}", tpl.id.replace('-', "_")));
             let merged_props = args.props.unwrap_or_else(|| tpl.default_props.clone());
             let cmd = Command::CreateComposition {
                 id: comp_id.clone(),
@@ -2980,7 +2965,7 @@ pub fn handle_rpc_with_policy(
                 let scaled_rgba = if (tw, th) == (fb.width, fb.height) {
                     fb.rgba
                 } else {
-                    scale_rgba_bilinear(&fb.rgba, fb.width, fb.height, tw, th)
+                    scale_rgba_bilinear(fb.width, fb.height, &fb.rgba, tw, th)
                 };
                 let thumb_fb = FrameBuffer {
                     width: tw,
@@ -3072,9 +3057,7 @@ pub fn handle_rpc_with_policy(
                 Ok(a) => a,
                 Err(e) => return invalid_params(req.id, e.to_string()),
             };
-            let dir = args
-                .cache_dir
-                .unwrap_or_else(|| ".cut/models".to_string());
+            let dir = args.cache_dir.unwrap_or_else(|| ".cut/models".to_string());
             let cache = ModelCache::new(dir);
             match cache.list_models() {
                 Ok(models) => ok_result(
@@ -3179,10 +3162,7 @@ pub fn handle_rpc_with_policy(
                 }
             };
             let props = args.props.as_ref().unwrap_or(&proj.props);
-            let export_id = args
-                .export_id
-                .as_deref()
-                .or(proj.composition_id.as_deref());
+            let export_id = args.export_id.as_deref().or(proj.composition_id.as_deref());
             let selected = match cut_sdk::select_composition(&bundled, export_id, props) {
                 Ok(s) => s,
                 Err(err) => {
@@ -3245,7 +3225,13 @@ pub fn handle_rpc_with_policy(
                 Ok(a) => a,
                 Err(e) => return invalid_params(req.id, e.to_string()),
             };
-            let Some(clip) = bus.timeline.clips.iter().find(|c| c.id == args.clip_id).cloned() else {
+            let Some(clip) = bus
+                .timeline
+                .clips
+                .iter()
+                .find(|c| c.id == args.clip_id)
+                .cloned()
+            else {
                 return app_error(
                     req.id,
                     StructuredError::new(
@@ -3358,7 +3344,8 @@ pub fn handle_rpc_with_policy(
                 );
             };
             let ripple = args.ripple.unwrap_or(true);
-            let Some(cmd) = build_delete_filler_words_command(&args.clip_id, &tr.words, ripple) else {
+            let Some(cmd) = build_delete_filler_words_command(&args.clip_id, &tr.words, ripple)
+            else {
                 return ok_result(
                     req.id,
                     json!({
@@ -3397,7 +3384,13 @@ pub fn handle_rpc_with_policy(
                 Ok(a) => a,
                 Err(e) => return invalid_params(req.id, e.to_string()),
             };
-            let Some(clip) = bus.timeline.clips.iter().find(|c| c.id == args.clip_id).cloned() else {
+            let Some(clip) = bus
+                .timeline
+                .clips
+                .iter()
+                .find(|c| c.id == args.clip_id)
+                .cloned()
+            else {
                 return app_error(
                     req.id,
                     StructuredError::new(
@@ -3490,7 +3483,13 @@ pub fn handle_rpc_with_policy(
                 Ok(a) => a,
                 Err(e) => return invalid_params(req.id, e.to_string()),
             };
-            let Some(clip) = bus.timeline.clips.iter().find(|c| c.id == args.clip_id).cloned() else {
+            let Some(clip) = bus
+                .timeline
+                .clips
+                .iter()
+                .find(|c| c.id == args.clip_id)
+                .cloned()
+            else {
                 return app_error(
                     req.id,
                     StructuredError::new(
@@ -3500,7 +3499,11 @@ pub fn handle_rpc_with_policy(
                     ),
                 );
             };
-            let count = args.sample_frames.unwrap_or(6).clamp(1, 24).min(clip.duration_frames.max(1));
+            let count = args
+                .sample_frames
+                .unwrap_or(6)
+                .clamp(1, 24)
+                .min(clip.duration_frames.max(1));
             let cfg = RenderConfig {
                 quality: RenderQuality::Quarter,
                 ..RenderConfig::default()
@@ -3521,30 +3524,28 @@ pub fn handle_rpc_with_policy(
             let mut source = ProceduralFrameSource;
             let mut frames = Vec::with_capacity(count as usize);
             for f in 0..count {
-                let rendered = match compositor.render_frame(
-                    &bus.timeline,
-                    clip.start_frame + f,
-                    &mut source,
-                ) {
-                    Ok(r) => r,
-                    Err(err) => {
-                        return app_error(
-                            req.id,
-                            StructuredError::new(
-                                "RENDER_FAILED",
-                                err.to_string(),
-                                "Inspect clip settings before running track_motion.",
-                            ),
-                        );
-                    }
-                };
+                let rendered =
+                    match compositor.render_frame(&bus.timeline, clip.start_frame + f, &mut source)
+                    {
+                        Ok(r) => r,
+                        Err(err) => {
+                            return app_error(
+                                req.id,
+                                StructuredError::new(
+                                    "RENDER_FAILED",
+                                    err.to_string(),
+                                    "Inspect clip settings before running track_motion.",
+                                ),
+                            );
+                        }
+                    };
                 // Downscale to compact tracking grid (64x36) for fast deterministic NCC tracking.
                 let tw = rendered.frame.width.clamp(8, 64);
                 let th = rendered.frame.height.clamp(8, 36);
                 let rgba = scale_rgba_bilinear(
-                    &rendered.frame.rgba,
                     rendered.frame.width,
                     rendered.frame.height,
+                    &rendered.frame.rgba,
                     tw,
                     th,
                 );
@@ -3634,8 +3635,11 @@ pub fn handle_rpc_with_policy(
                     ),
                 );
             }
-            let dirs: Vec<std::path::PathBuf> =
-                args.search_dirs.iter().map(std::path::PathBuf::from).collect();
+            let dirs: Vec<std::path::PathBuf> = args
+                .search_dirs
+                .iter()
+                .map(std::path::PathBuf::from)
+                .collect();
             let (matches, cmds) = match relink_missing_media(&bus.timeline, &dirs) {
                 Ok(res) => res,
                 Err(err) => {
@@ -4928,7 +4932,11 @@ export const Root = () => (
         // 3. list_compositions
         let listed = handle_rpc(
             &mut bus,
-            make_req(3, "tools/call", json!({ "name": "list_compositions", "arguments": {} })),
+            make_req(
+                3,
+                "tools/call",
+                json!({ "name": "list_compositions", "arguments": {} }),
+            ),
         )
         .result
         .unwrap();
@@ -5141,7 +5149,7 @@ export const Root = () => (
             let exported = handle_rpc(
                 &mut src_bus,
                 make_req(
-                    (idx as i64) * 10 + 2,
+                    (idx as u64) * 10 + 2,
                     "tools/call",
                     json!({ "name": "export_interchange", "arguments": { "format": fmt } }),
                 ),
@@ -5155,7 +5163,7 @@ export const Root = () => (
             let imported = handle_rpc(
                 &mut dst_bus,
                 make_req(
-                    (idx as i64) * 10 + 3,
+                    (idx as u64) * 10 + 3,
                     "tools/call",
                     json!({ "name": "import_interchange", "arguments": { "format": fmt, "content": content } }),
                 ),
@@ -5167,9 +5175,12 @@ export const Root = () => (
             assert_eq!(dst_bus.timeline.clips[0].duration_frames, 60);
 
             // Undo reverts the imported batch cleanly
-            let undone = handle_rpc(&mut dst_bus, make_req((idx as i64) * 10 + 4, "undo", json!({})))
-                .result
-                .unwrap();
+            let undone = handle_rpc(
+                &mut dst_bus,
+                make_req((idx as u64) * 10 + 4, "undo", json!({})),
+            )
+            .result
+            .unwrap();
             assert_eq!(undone["ok"], json!(true));
             assert!(dst_bus.timeline.clips.is_empty());
         }
@@ -5186,7 +5197,10 @@ export const Root = () => (
         .result
         .unwrap();
         assert_eq!(bad_fmt["ok"], json!(false));
-        assert_eq!(bad_fmt["error"]["code"], json!("UNSUPPORTED_INTERCHANGE_FORMAT"));
+        assert_eq!(
+            bad_fmt["error"]["code"],
+            json!("UNSUPPORTED_INTERCHANGE_FORMAT")
+        );
         assert!(!bad_fmt["error"]["fix_hint"].as_str().unwrap().is_empty());
 
         let bad_doc = handle_rpc(
@@ -5415,7 +5429,10 @@ export const Root = () => (
         .unwrap();
         assert_eq!(missing_get["ok"], json!(false));
         assert_eq!(missing_get["error"]["code"], json!("TEMPLATE_NOT_FOUND"));
-        assert!(!missing_get["error"]["fix_hint"].as_str().unwrap().is_empty());
+        assert!(!missing_get["error"]["fix_hint"]
+            .as_str()
+            .unwrap()
+            .is_empty());
 
         let missing_inst = handle_rpc(
             &mut bus,
@@ -5429,7 +5446,10 @@ export const Root = () => (
         .unwrap();
         assert_eq!(missing_inst["ok"], json!(false));
         assert_eq!(missing_inst["error"]["code"], json!("TEMPLATE_NOT_FOUND"));
-        assert!(!missing_inst["error"]["fix_hint"].as_str().unwrap().is_empty());
+        assert!(!missing_inst["error"]["fix_hint"]
+            .as_str()
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -5500,7 +5520,11 @@ export const Root = () => (
         // 3. scan_missing_media & relink_missing_media
         let missing = handle_rpc(
             &mut bus,
-            make_req(3, "tools/call", json!({ "name": "scan_missing_media", "arguments": {} })),
+            make_req(
+                3,
+                "tools/call",
+                json!({ "name": "scan_missing_media", "arguments": {} }),
+            ),
         )
         .result
         .unwrap();
@@ -5631,7 +5655,11 @@ export const Root = () => (
 
         let models = handle_rpc(
             &mut bus,
-            make_req(12, "tools/call", json!({ "name": "list_ai_models", "arguments": {} })),
+            make_req(
+                12,
+                "tools/call",
+                json!({ "name": "list_ai_models", "arguments": {} }),
+            ),
         )
         .result
         .unwrap();
@@ -5702,10 +5730,8 @@ export const Root = () => (
                 }),
             ),
         );
-        assert!(bad_adapter.error.is_some());
-        assert_eq!(
-            bad_adapter.error.unwrap().data.unwrap()["code"],
-            json!("INVALID_ADAPTER")
-        );
+        let bad_adapter = bad_adapter.result.unwrap();
+        assert_eq!(bad_adapter["ok"], json!(false));
+        assert_eq!(bad_adapter["error"]["code"], json!("INVALID_ADAPTER"));
     }
 }

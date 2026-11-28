@@ -65,9 +65,12 @@ fn m9_proxy_generation_relink_and_project_collect_roundtrip() {
     .unwrap();
 
     // 1. Generate proxy for 4K hero asset and apply emitted SetAssetProxy command
-    let report =
-        generate_proxy_for_asset(&bus.timeline.assets[0], &proxy_dir, ProxyProfile::Quarter720p)
-            .unwrap();
+    let report = generate_proxy_for_asset(
+        &bus.timeline.assets[0],
+        &proxy_dir,
+        ProxyProfile::Quarter720p,
+    )
+    .unwrap();
     assert_eq!((report.width, report.height), (1280, 720));
     assert!(Path::new(&report.proxy_path).exists());
     assert!(report.bytes_written > 0);

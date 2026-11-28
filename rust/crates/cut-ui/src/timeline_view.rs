@@ -11,9 +11,9 @@
 //! - 100% of mutations dispatched through `SharedProjectSession` (`cut-core` commands)
 
 use crate::theme::{
-    clip_base_color, clip_border_color, clip_fill_color, clip_waveform_color,
-    paint_playhead_pill, paint_rounded_diamond, tab_button, ACCENT, BG, CLIP_RADIUS, LINE, PANEL,
-    RAISED, TEXT, TEXT_DIM, TEXT_MUTE,
+    clip_base_color, clip_border_color, clip_fill_color, clip_waveform_color, paint_playhead_pill,
+    paint_rounded_diamond, tab_button, ACCENT, BG, CLIP_RADIUS, LINE, PANEL, RAISED, TEXT,
+    TEXT_DIM, TEXT_MUTE,
 };
 use crate::workspace::WorkspaceLayout;
 use cut_core::{Clip, Command, EditActor, SharedProjectSession, Timeline, TrackKind};
@@ -123,16 +123,23 @@ impl TimelineViewState {
             .unwrap_or(180)
             .max(30);
         self.scroll_frame = 0.0;
-        self.pixels_per_frame = ((lane_width_px.max(120.0) - 24.0) / max_frame as f32).clamp(0.2, 24.0);
+        self.pixels_per_frame =
+            ((lane_width_px.max(120.0) - 24.0) / max_frame as f32).clamp(0.2, 24.0);
     }
 
     /// Snaps a candidate frame to nearby clip edges, playhead, or markers when `magnetic_snap` is enabled.
     #[must_use]
-    pub fn snap_frame(&self, timeline: &Timeline, candidate: u64, ignore_clip_id: Option<&str>) -> u64 {
+    pub fn snap_frame(
+        &self,
+        timeline: &Timeline,
+        candidate: u64,
+        ignore_clip_id: Option<&str>,
+    ) -> u64 {
         if !self.magnetic_snap {
             return candidate;
         }
-        let max_delta_frames = (self.snap_threshold_px / self.pixels_per_frame.max(0.1)).ceil() as u64;
+        let max_delta_frames =
+            (self.snap_threshold_px / self.pixels_per_frame.max(0.1)).ceil() as u64;
         let mut best = candidate;
         let mut best_dist = max_delta_frames.saturating_add(1);
 
@@ -170,7 +177,8 @@ impl TimelineViewState {
         lane_height_px: f32,
     ) -> VirtualizedViewport {
         let first_frame = self.scroll_frame.max(0.0).floor() as u64;
-        let visible_frames = (lane_width_px.max(1.0) / self.pixels_per_frame.max(0.1)).ceil() as u64;
+        let visible_frames =
+            (lane_width_px.max(1.0) / self.pixels_per_frame.max(0.1)).ceil() as u64;
         let last_frame = first_frame.saturating_add(visible_frames).saturating_add(2);
 
         let mut y_cursor = 0.0f32;
@@ -354,11 +362,15 @@ impl TimelineViewState {
         let start_tick = (vp.first_visible_frame / tick_step) * tick_step;
         let mut f = start_tick;
         while f <= vp.last_visible_frame {
-            let x = lane_rect.left() + ((f as f64 - self.scroll_frame) as f32) * self.pixels_per_frame;
+            let x =
+                lane_rect.left() + ((f as f64 - self.scroll_frame) as f32) * self.pixels_per_frame;
             if x >= lane_rect.left() && x <= lane_rect.right() {
                 painter.line_segment(
-                    [Pos2::new(x, ruler_rect.bottom() - 6.0), Pos2::new(x, ruler_rect.bottom())],
-                    Stroke::new(1.0, TEXT_MUTE),
+                    [
+                        Pos2::new(x, ruler_rect.bottom() - 6.0),
+                        Pos2::new(x, ruler_rect.bottom()),
+                    ],
+                    Stroke::new(1.0_f32, TEXT_MUTE),
                 );
                 painter.text(
                     Pos2::new(x + 3.0, ruler_rect.top() + 3.0),
@@ -378,7 +390,9 @@ impl TimelineViewState {
                 .is_some_and(|p| ruler_rect.contains(p))
         {
             if let Some(p) = resp.interact_pointer_pos() {
-                let raw_frame = (self.scroll_frame + f64::from((p.x - lane_rect.left()).max(0.0) / self.pixels_per_frame.max(0.1))).round() as u64;
+                let raw_frame = (self.scroll_frame
+                    + f64::from((p.x - lane_rect.left()).max(0.0) / self.pixels_per_frame.max(0.1)))
+                .round() as u64;
                 self.playhead_frame = self.snap_frame(timeline, raw_frame, None);
                 session.notify_playhead(EditActor::Human, self.playhead_frame);
             }
@@ -433,9 +447,11 @@ impl TimelineViewState {
                 visible_clips_drawn += 1;
 
                 let x0 = lane_rect.left()
-                    + ((clip.start_frame as f64 - self.scroll_frame) as f32) * self.pixels_per_frame;
+                    + ((clip.start_frame as f64 - self.scroll_frame) as f32)
+                        * self.pixels_per_frame;
                 let x1 = lane_rect.left()
-                    + ((clip.end_frame() as f64 - self.scroll_frame) as f32) * self.pixels_per_frame;
+                    + ((clip.end_frame() as f64 - self.scroll_frame) as f32)
+                        * self.pixels_per_frame;
                 let clip_rect = Rect::from_min_max(
                     Pos2::new(x0.max(lane_rect.left()), row_top + 2.0),
                     Pos2::new(x1.min(lane_rect.right()), row_bot - 2.0),
@@ -447,9 +463,9 @@ impl TimelineViewState {
                 let selected = self.selected_clip_ids.contains(&clip.id);
                 painter.rect_filled(clip_rect, CornerRadius::same(CLIP_RADIUS), fill);
                 let stroke = if selected {
-                    Stroke::new(1.8, ACCENT)
+                    Stroke::new(1.8_f32, ACCENT)
                 } else {
-                    Stroke::new(1.0, border)
+                    Stroke::new(1.0_f32, border)
                 };
                 painter.rect_stroke(
                     clip_rect,
@@ -464,20 +480,26 @@ impl TimelineViewState {
                     let amp = (clip_rect.height() * 0.32).max(2.0);
                     let bars = ((clip_rect.width() / 4.0) as usize).clamp(2, 120);
                     for i in 0..bars {
-                        let bx = clip_rect.left() + (i as f32 + 0.5) * (clip_rect.width() / bars as f32);
-                        let phase = ((i as f32 * 0.65) + (clip.start_frame as f32 * 0.03)).sin().abs();
+                        let bx =
+                            clip_rect.left() + (i as f32 + 0.5) * (clip_rect.width() / bars as f32);
+                        let phase = ((i as f32 * 0.65) + (clip.start_frame as f32 * 0.03))
+                            .sin()
+                            .abs();
                         let h = amp * (0.25 + 0.75 * phase);
                         painter.line_segment(
                             [Pos2::new(bx, mid_y - h), Pos2::new(bx, mid_y + h)],
-                            Stroke::new(1.5, wf_color),
+                            Stroke::new(1.5_f32, wf_color),
                         );
                     }
                 } else if clip_rect.width() > 36.0 {
                     // Filmstrip thumbnail frames along clip bottom
                     let strip_y = clip_rect.bottom() - 10.0;
                     painter.line_segment(
-                        [Pos2::new(clip_rect.left() + 3.0, strip_y), Pos2::new(clip_rect.right() - 3.0, strip_y)],
-                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(237, 237, 237, 28)),
+                        [
+                            Pos2::new(clip_rect.left() + 3.0, strip_y),
+                            Pos2::new(clip_rect.right() - 3.0, strip_y),
+                        ],
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(237, 237, 237, 28)),
                     );
                 }
 
@@ -512,7 +534,10 @@ impl TimelineViewState {
                     if let Some(click_pos) = resp.interact_pointer_pos() {
                         if clip_rect.contains(click_pos) {
                             let clicked_frame = (self.scroll_frame
-                                + f64::from((click_pos.x - lane_rect.left()).max(0.0) / self.pixels_per_frame.max(0.1)))
+                                + f64::from(
+                                    (click_pos.x - lane_rect.left()).max(0.0)
+                                        / self.pixels_per_frame.max(0.1),
+                                ))
                             .round() as u64;
                             match self.active_tool {
                                 TimelineTool::Razor => {
@@ -527,14 +552,16 @@ impl TimelineViewState {
                                     );
                                 }
                                 TimelineTool::TrackSelectForward => {
-                                    let ids = timeline.select_track_forward(Some(&track.id), clicked_frame);
+                                    let ids = timeline
+                                        .select_track_forward(Some(&track.id), clicked_frame);
                                     self.selected_clip_ids = ids.iter().cloned().collect();
                                     session.notify_selection(EditActor::Human, ids);
                                 }
                                 _ => {
                                     self.selected_clip_ids.clear();
                                     self.selected_clip_ids.insert(clip.id.clone());
-                                    session.notify_selection(EditActor::Human, vec![clip.id.clone()]);
+                                    session
+                                        .notify_selection(EditActor::Human, vec![clip.id.clone()]);
                                 }
                             }
                         }
@@ -555,7 +582,10 @@ impl TimelineViewState {
         } else if resp.dragged() && self.box_select_origin.is_some() {
             self.box_select_current = resp.interact_pointer_pos();
         } else if resp.drag_stopped() {
-            if let (Some(a), Some(b)) = (self.box_select_origin.take(), self.box_select_current.take()) {
+            if let (Some(a), Some(b)) = (
+                self.box_select_origin.take(),
+                self.box_select_current.take(),
+            ) {
                 let sel_rect = Rect::from_two_pos(a, b);
                 if sel_rect.width() > 6.0 && sel_rect.height() > 6.0 {
                     let mut picked = BTreeSet::new();
@@ -565,10 +595,15 @@ impl TimelineViewState {
                         }
                         for clip in timeline.clips.iter().filter(|c| &c.track_id == tid) {
                             let x0 = lane_rect.left()
-                                + ((clip.start_frame as f64 - self.scroll_frame) as f32) * self.pixels_per_frame;
+                                + ((clip.start_frame as f64 - self.scroll_frame) as f32)
+                                    * self.pixels_per_frame;
                             let x1 = lane_rect.left()
-                                + ((clip.end_frame() as f64 - self.scroll_frame) as f32) * self.pixels_per_frame;
-                            let cr = Rect::from_min_max(Pos2::new(x0, row_r.top()), Pos2::new(x1, row_r.bottom()));
+                                + ((clip.end_frame() as f64 - self.scroll_frame) as f32)
+                                    * self.pixels_per_frame;
+                            let cr = Rect::from_min_max(
+                                Pos2::new(x0, row_r.top()),
+                                Pos2::new(x1, row_r.bottom()),
+                            );
                             if cr.intersects(sel_rect) {
                                 picked.insert(clip.id.clone());
                             }
@@ -584,8 +619,17 @@ impl TimelineViewState {
         }
         if let (Some(a), Some(b)) = (self.box_select_origin, self.box_select_current) {
             let marquee = Rect::from_two_pos(a, b);
-            painter.rect_filled(marquee, CornerRadius::same(2), Color32::from_rgba_unmultiplied(255, 90, 31, 31));
-            painter.rect_stroke(marquee, CornerRadius::same(2), Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
+            painter.rect_filled(
+                marquee,
+                CornerRadius::same(2),
+                Color32::from_rgba_unmultiplied(255, 90, 31, 31),
+            );
+            painter.rect_stroke(
+                marquee,
+                CornerRadius::same(2),
+                Stroke::new(1.0_f32, ACCENT),
+                egui::StrokeKind::Inside,
+            );
         }
 
         // Markers (white rounded-diamond on ruler)
@@ -593,7 +637,12 @@ impl TimelineViewState {
             let mx = lane_rect.left()
                 + ((marker.start_frame as f64 - self.scroll_frame) as f32) * self.pixels_per_frame;
             if mx >= lane_rect.left() && mx <= lane_rect.right() {
-                paint_rounded_diamond(&painter, Pos2::new(mx, ruler_rect.bottom() - 6.0), 4.5, false);
+                paint_rounded_diamond(
+                    &painter,
+                    Pos2::new(mx, ruler_rect.bottom() - 6.0),
+                    4.5,
+                    false,
+                );
             }
         }
 
@@ -609,7 +658,7 @@ impl TimelineViewState {
         painter.rect_stroke(
             full_rect,
             CornerRadius::same(8),
-            Stroke::new(1.0, LINE),
+            Stroke::new(1.0_f32, LINE),
             egui::StrokeKind::Inside,
         );
     }

@@ -348,11 +348,17 @@ pub fn relink_missing_media(
 
         let found = exact_key
             .as_deref()
-            .and_then(|k| by_exact.get(k).map(|p| (p.clone(), RelinkMatchKind::ExactFilename)))
+            .and_then(|k| {
+                by_exact
+                    .get(k)
+                    .map(|p| (p.clone(), RelinkMatchKind::ExactFilename))
+            })
             .or_else(|| {
-                stem_key
-                    .as_deref()
-                    .and_then(|k| by_stem.get(k).map(|p| (p.clone(), RelinkMatchKind::FileStem)))
+                stem_key.as_deref().and_then(|k| {
+                    by_stem
+                        .get(k)
+                        .map(|p| (p.clone(), RelinkMatchKind::FileStem))
+                })
             });
 
         if let Some((new_path, match_kind)) = found {

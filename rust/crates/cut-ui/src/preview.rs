@@ -53,20 +53,22 @@ impl ZeroCopyGpuPreview {
             .as_ref()
             .is_none_or(|s| s.width != frame.width || s.height != frame.height);
         if needs_alloc {
-            let texture = render_state.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("cut_ui_program_preview"),
-                size: wgpu::Extent3d {
-                    width: frame.width.max(1),
-                    height: frame.height.max(1),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
+            let texture = render_state
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("cut_ui_program_preview"),
+                    size: wgpu::Extent3d {
+                        width: frame.width.max(1),
+                        height: frame.height.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
             let mut renderer = render_state.renderer.write();
             let texture_id = if let Some(prev) = slot.as_ref() {
@@ -193,7 +195,11 @@ impl PreviewState {
     /// Generates a deterministic lightweight preview framebuffer for the current frame/timeline
     /// (used in headless tests or when GPU compositor is unavailable).
     #[must_use]
-    pub fn synthesize_preview_frame(timeline: &Timeline, frame_idx: u64, quality: RenderQuality) -> FrameBuffer {
+    pub fn synthesize_preview_frame(
+        timeline: &Timeline,
+        frame_idx: u64,
+        quality: RenderQuality,
+    ) -> FrameBuffer {
         let (w, h) = quality.scaled_dimensions(timeline.width.min(640), timeline.height.min(360));
         let mut rgba = vec![0u8; (w * h * 4) as usize];
         let active_clips: Vec<&Clip> = timeline
@@ -209,12 +215,21 @@ impl PreviewState {
                 let mut g: u8 = 18;
                 let mut b: u8 = 20;
                 if let Some(top) = active_clips.last() {
-                    let seed = top.id.bytes().fold(0u32, |a, c| a.wrapping_mul(31).wrapping_add(u32::from(c)));
+                    let seed = top
+                        .id
+                        .bytes()
+                        .fold(0u32, |a, c| a.wrapping_mul(31).wrapping_add(u32::from(c)));
                     let grad_x = ((x * 180) / w.max(1)) as u8;
                     let grad_y = ((y * 160) / h.max(1)) as u8;
                     let sweep = ((frame_idx * 5) % 90) as u8;
-                    r = (40u8.saturating_add(((seed & 0x3F) as u8)).saturating_add(grad_x / 2)).min(230);
-                    g = (42u8.saturating_add((((seed >> 6) & 0x3F) as u8)).saturating_add(grad_y / 2)).min(230);
+                    r = (40u8
+                        .saturating_add((seed & 0x3F) as u8)
+                        .saturating_add(grad_x / 2))
+                    .min(230);
+                    g = (42u8
+                        .saturating_add(((seed >> 6) & 0x3F) as u8)
+                        .saturating_add(grad_y / 2))
+                    .min(230);
                     b = (48u8.saturating_add(sweep)).min(230);
                 }
                 rgba[idx] = r;
@@ -263,7 +278,11 @@ impl PreviewState {
             ui.checkbox(&mut self.show_safe_areas, "Safe");
             ui.checkbox(&mut self.before_after_split, "A/B Split");
             ui.separator();
-            ui.label(egui::RichText::new(format!("F{playhead_frame}")).monospace().color(TEXT_DIM));
+            ui.label(
+                egui::RichText::new(format!("F{playhead_frame}"))
+                    .monospace()
+                    .color(TEXT_DIM),
+            );
         });
 
         let avail = ui.available_size().max(Vec2::new(160.0, 110.0));
@@ -278,9 +297,13 @@ impl PreviewState {
         );
 
         let aspect = (timeline.width.max(1) as f32) / (timeline.height.max(1) as f32);
-        let fit_w = content_area.width().min(content_area.height() * aspect) * self.zoom.clamp(0.25, 4.0);
+        let fit_w =
+            content_area.width().min(content_area.height() * aspect) * self.zoom.clamp(0.25, 4.0);
         let fit_h = fit_w / aspect;
-        let canvas_rect = Rect::from_center_size(content_area.center(), Vec2::new(fit_w.max(32.0), fit_h.max(24.0)));
+        let canvas_rect = Rect::from_center_size(
+            content_area.center(),
+            Vec2::new(fit_w.max(32.0), fit_h.max(24.0)),
+        );
 
         // Rulers
         if self.show_rulers {
@@ -298,13 +321,19 @@ impl PreviewState {
                 let t = i as f32 / 8.0;
                 let tx = canvas_rect.left() + canvas_rect.width() * t;
                 painter.line_segment(
-                    [Pos2::new(tx, top_ruler.bottom() - 5.0), Pos2::new(tx, top_ruler.bottom())],
-                    Stroke::new(1.0, TEXT_DIM),
+                    [
+                        Pos2::new(tx, top_ruler.bottom() - 5.0),
+                        Pos2::new(tx, top_ruler.bottom()),
+                    ],
+                    Stroke::new(1.0_f32, TEXT_DIM),
                 );
                 let ty = canvas_rect.top() + canvas_rect.height() * t;
                 painter.line_segment(
-                    [Pos2::new(left_ruler.right() - 5.0, ty), Pos2::new(left_ruler.right(), ty)],
-                    Stroke::new(1.0, TEXT_DIM),
+                    [
+                        Pos2::new(left_ruler.right() - 5.0, ty),
+                        Pos2::new(left_ruler.right(), ty),
+                    ],
+                    Stroke::new(1.0_f32, TEXT_DIM),
                 );
             }
         }
@@ -323,59 +352,110 @@ impl PreviewState {
         painter.rect_stroke(
             canvas_rect,
             CornerRadius::ZERO,
-            Stroke::new(1.0, LINE),
+            Stroke::new(1.0_f32, LINE),
             egui::StrokeKind::Outside,
         );
 
         // Snap grid
         if self.show_grid {
-            let grid_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(237, 237, 237, 28));
+            let grid_stroke =
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(237, 237, 237, 28));
             for i in 1..6 {
                 let t = i as f32 / 6.0;
                 let gx = canvas_rect.left() + canvas_rect.width() * t;
                 let gy = canvas_rect.top() + canvas_rect.height() * t;
-                painter.line_segment([Pos2::new(gx, canvas_rect.top()), Pos2::new(gx, canvas_rect.bottom())], grid_stroke);
-                painter.line_segment([Pos2::new(canvas_rect.left(), gy), Pos2::new(canvas_rect.right(), gy)], grid_stroke);
+                painter.line_segment(
+                    [
+                        Pos2::new(gx, canvas_rect.top()),
+                        Pos2::new(gx, canvas_rect.bottom()),
+                    ],
+                    grid_stroke,
+                );
+                painter.line_segment(
+                    [
+                        Pos2::new(canvas_rect.left(), gy),
+                        Pos2::new(canvas_rect.right(), gy),
+                    ],
+                    grid_stroke,
+                );
             }
         }
 
         // Guides
-        let guide_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(143, 143, 143, 120));
+        let guide_stroke =
+            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(143, 143, 143, 120));
         for &gx_n in &self.guides_x_norm {
             let x = canvas_rect.left() + canvas_rect.width() * gx_n.clamp(0.0, 1.0);
-            painter.line_segment([Pos2::new(x, canvas_rect.top()), Pos2::new(x, canvas_rect.bottom())], guide_stroke);
+            painter.line_segment(
+                [
+                    Pos2::new(x, canvas_rect.top()),
+                    Pos2::new(x, canvas_rect.bottom()),
+                ],
+                guide_stroke,
+            );
         }
         for &gy_n in &self.guides_y_norm {
             let y = canvas_rect.top() + canvas_rect.height() * gy_n.clamp(0.0, 1.0);
-            painter.line_segment([Pos2::new(canvas_rect.left(), y), Pos2::new(canvas_rect.right(), y)], guide_stroke);
+            painter.line_segment(
+                [
+                    Pos2::new(canvas_rect.left(), y),
+                    Pos2::new(canvas_rect.right(), y),
+                ],
+                guide_stroke,
+            );
         }
 
         // Safe areas (90% action safe, 80% title safe)
         if self.show_safe_areas {
             let action = canvas_rect.shrink2(canvas_rect.size() * 0.05);
             let title = canvas_rect.shrink2(canvas_rect.size() * 0.10);
-            let safe_stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(237, 237, 237, 70));
-            painter.rect_stroke(action, CornerRadius::ZERO, safe_stroke, egui::StrokeKind::Inside);
-            painter.rect_stroke(title, CornerRadius::ZERO, safe_stroke, egui::StrokeKind::Inside);
+            let safe_stroke =
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(237, 237, 237, 70));
+            painter.rect_stroke(
+                action,
+                CornerRadius::ZERO,
+                safe_stroke,
+                egui::StrokeKind::Inside,
+            );
+            painter.rect_stroke(
+                title,
+                CornerRadius::ZERO,
+                safe_stroke,
+                egui::StrokeKind::Inside,
+            );
         }
 
         // Before / after color split wipe
         if self.before_after_split {
-            let split_x = canvas_rect.left() + canvas_rect.width() * self.split_position.clamp(0.05, 0.95);
+            let split_x =
+                canvas_rect.left() + canvas_rect.width() * self.split_position.clamp(0.05, 0.95);
             if response.dragged() {
                 if let Some(pos) = response.interact_pointer_pos() {
                     if (pos.x - split_x).abs() < 14.0 {
-                        self.split_position = ((pos.x - canvas_rect.left()) / canvas_rect.width().max(1.0)).clamp(0.05, 0.95);
+                        self.split_position = ((pos.x - canvas_rect.left())
+                            / canvas_rect.width().max(1.0))
+                        .clamp(0.05, 0.95);
                     }
                 }
             }
-            let before_rect = Rect::from_min_max(canvas_rect.min, Pos2::new(split_x, canvas_rect.bottom()));
-            painter.rect_filled(before_rect, CornerRadius::ZERO, Color32::from_rgba_unmultiplied(11, 11, 11, 56));
-            painter.line_segment(
-                [Pos2::new(split_x, canvas_rect.top()), Pos2::new(split_x, canvas_rect.bottom())],
-                Stroke::new(1.5, ACCENT),
+            let before_rect =
+                Rect::from_min_max(canvas_rect.min, Pos2::new(split_x, canvas_rect.bottom()));
+            painter.rect_filled(
+                before_rect,
+                CornerRadius::ZERO,
+                Color32::from_rgba_unmultiplied(11, 11, 11, 56),
             );
-            let badge = Rect::from_center_size(Pos2::new(split_x, canvas_rect.top() + 14.0), Vec2::new(56.0, 18.0));
+            painter.line_segment(
+                [
+                    Pos2::new(split_x, canvas_rect.top()),
+                    Pos2::new(split_x, canvas_rect.bottom()),
+                ],
+                Stroke::new(1.5_f32, ACCENT),
+            );
+            let badge = Rect::from_center_size(
+                Pos2::new(split_x, canvas_rect.top() + 14.0),
+                Vec2::new(56.0, 18.0),
+            );
             painter.rect_filled(badge, CornerRadius::same(4), ACCENT);
             painter.text(
                 badge.center(),
@@ -387,7 +467,9 @@ impl PreviewState {
         }
 
         // Direct-manipulation handles for the selected clip
-        if let Some(clip) = selected_clip_id.and_then(|id| timeline.clips.iter().find(|c| c.id == id)) {
+        if let Some(clip) =
+            selected_clip_id.and_then(|id| timeline.clips.iter().find(|c| c.id == id))
+        {
             self.paint_and_handle_direct_manipulation(
                 &painter,
                 canvas_rect,
@@ -411,23 +493,39 @@ impl PreviewState {
         match self.overlay_mode {
             PreviewOverlayMode::Transform | PreviewOverlayMode::Text => {
                 let cx = canvas_rect.center().x
-                    + (clip.transform.position.x as f32 / timeline.width.max(1) as f32) * canvas_rect.width();
+                    + (clip.transform.position.x as f32 / timeline.width.max(1) as f32)
+                        * canvas_rect.width();
                 let cy = canvas_rect.center().y
-                    + (clip.transform.position.y as f32 / timeline.height.max(1) as f32) * canvas_rect.height();
-                let bw = (canvas_rect.width() * 0.6 * clip.transform.scale.x as f32).clamp(24.0, canvas_rect.width());
-                let bh = (canvas_rect.height() * 0.6 * clip.transform.scale.y as f32).clamp(20.0, canvas_rect.height());
+                    + (clip.transform.position.y as f32 / timeline.height.max(1) as f32)
+                        * canvas_rect.height();
+                let bw = (canvas_rect.width() * 0.6 * clip.transform.scale.x as f32)
+                    .clamp(24.0, canvas_rect.width());
+                let bh = (canvas_rect.height() * 0.6 * clip.transform.scale.y as f32)
+                    .clamp(20.0, canvas_rect.height());
                 let box_rect = Rect::from_center_size(Pos2::new(cx, cy), Vec2::new(bw, bh));
-                painter.rect_stroke(box_rect, CornerRadius::ZERO, Stroke::new(1.5, ACCENT), egui::StrokeKind::Outside);
-                for corner in [box_rect.left_top(), box_rect.right_top(), box_rect.left_bottom(), box_rect.right_bottom()] {
+                painter.rect_stroke(
+                    box_rect,
+                    CornerRadius::ZERO,
+                    Stroke::new(1.5_f32, ACCENT),
+                    egui::StrokeKind::Outside,
+                );
+                for corner in [
+                    box_rect.left_top(),
+                    box_rect.right_top(),
+                    box_rect.left_bottom(),
+                    box_rect.right_bottom(),
+                ] {
                     painter.circle_filled(corner, 4.5, TEXT);
-                    painter.circle_stroke(corner, 4.5, Stroke::new(1.5, ACCENT));
+                    painter.circle_stroke(corner, 4.5, Stroke::new(1.5_f32, ACCENT));
                 }
                 if response.dragged() && !self.before_after_split {
                     let delta = response.drag_delta();
                     if delta.length_sq() > 0.1 {
                         let mut next: Transform3D = clip.transform.clone();
-                        next.position.x += f64::from(delta.x / canvas_rect.width().max(1.0)) * f64::from(timeline.width);
-                        next.position.y += f64::from(delta.y / canvas_rect.height().max(1.0)) * f64::from(timeline.height);
+                        next.position.x += f64::from(delta.x / canvas_rect.width().max(1.0))
+                            * f64::from(timeline.width);
+                        next.position.y += f64::from(delta.y / canvas_rect.height().max(1.0))
+                            * f64::from(timeline.height);
                         let _ = session.execute_as(
                             EditActor::Human,
                             &Command::SetClipParams {
@@ -456,7 +554,12 @@ impl PreviewState {
                         canvas_rect.top() + canvas_rect.height() * self.crop_norm[3],
                     ),
                 );
-                painter.rect_stroke(crop_rect, CornerRadius::ZERO, Stroke::new(1.5, ACCENT), egui::StrokeKind::Inside);
+                painter.rect_stroke(
+                    crop_rect,
+                    CornerRadius::ZERO,
+                    Stroke::new(1.5_f32, ACCENT),
+                    egui::StrokeKind::Inside,
+                );
             }
             PreviewOverlayMode::Mask => {
                 for mask in &clip.masks {
@@ -471,14 +574,17 @@ impl PreviewState {
                         })
                         .collect();
                     for pair in pts.windows(2) {
-                        painter.line_segment([pair[0], pair[1]], Stroke::new(1.5, ACCENT));
+                        painter.line_segment([pair[0], pair[1]], Stroke::new(1.5_f32, ACCENT));
                     }
                     if pts.len() >= 3 {
-                        painter.line_segment([pts[pts.len() - 1], pts[0]], Stroke::new(1.5, ACCENT));
+                        painter.line_segment(
+                            [pts[pts.len() - 1], pts[0]],
+                            Stroke::new(1.5_f32, ACCENT),
+                        );
                     }
                     for p in pts {
                         painter.circle_filled(p, 4.0, TEXT);
-                        painter.circle_stroke(p, 4.0, Stroke::new(1.0, ACCENT));
+                        painter.circle_stroke(p, 4.0, Stroke::new(1.0_f32, ACCENT));
                     }
                 }
             }

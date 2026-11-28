@@ -9,7 +9,7 @@ fn sample_tsx_files() -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     files.insert(
         "index.tsx".to_string(),
-        r#"
+        r##"
         import { AbsoluteFill, Composition, Still, useCurrentFrame, interpolate } from "cut";
 
         const Card = (props) => {
@@ -42,7 +42,7 @@ fn sample_tsx_files() -> BTreeMap<String, String> {
                 />
             </>
         );
-        "#
+        "##
         .to_string(),
     );
     files
@@ -69,7 +69,7 @@ fn bindings_bundle_discover_select_render_still_and_render_media_roundtrip() {
         .select_composition(
             &handle.bundle_id,
             Some("PromoCard"),
-            Some(r#"{"bg":"#262626"}"#),
+            Some(r##"{"bg":"#262626"}"##),
         )
         .unwrap();
     assert_eq!(selected.id, "PromoCard");
@@ -182,7 +182,10 @@ fn bindings_json_abi_dispatch_distributed_plan_and_structured_errors() {
     );
     assert_eq!(missing_bundle["ok"], json!(false));
     assert_eq!(missing_bundle["error"]["code"], json!("BUNDLE_NOT_FOUND"));
-    assert!(!missing_bundle["error"]["fix_hint"].as_str().unwrap().is_empty());
+    assert!(!missing_bundle["error"]["fix_hint"]
+        .as_str()
+        .unwrap()
+        .is_empty());
 
     let missing_comp = dispatch_json(
         &registry,
@@ -194,7 +197,10 @@ fn bindings_json_abi_dispatch_distributed_plan_and_structured_errors() {
         .unwrap(),
     );
     assert_eq!(missing_comp["ok"], json!(false));
-    assert_eq!(missing_comp["error"]["code"], json!("COMPOSITION_NOT_FOUND"));
+    assert_eq!(
+        missing_comp["error"]["code"],
+        json!("COMPOSITION_NOT_FOUND")
+    );
 
     let bad_props = dispatch_json(
         &registry,

@@ -68,7 +68,10 @@ fn m9_model_cache_catalog_and_sha256_verification() {
         .unwrap();
     assert!(installed.installed);
     assert!(installed.verified);
-    assert_eq!(installed.actual_sha256.as_deref(), Some(expected_hash.as_str()));
+    assert_eq!(
+        installed.actual_sha256.as_deref(),
+        Some(expected_hash.as_str())
+    );
 
     let builtin = ModelCache::new(dir.path().join("builtin"));
     assert_eq!(builtin.list_models().unwrap().len(), 7);
@@ -89,8 +92,13 @@ fn m9_transcription_diarization_filler_detection_and_ripple_delete() {
         (55usize, 75usize, 1400.0f32),
     ];
     for &(sf, ef, freq) in &bursts {
-        for s in (sf * samples_per_frame)..(ef * samples_per_frame) {
-            mono[s] = (2.0 * PI * freq * (s as f32) / sr as f32).sin() * 0.4;
+        for (s, sample) in mono
+            .iter_mut()
+            .enumerate()
+            .take(ef * samples_per_frame)
+            .skip(sf * samples_per_frame)
+        {
+            *sample = (2.0 * PI * freq * (s as f32) / sr as f32).sin() * 0.4;
         }
     }
     let buf = AudioBuffer::from_channels(sr, AudioChannelLayout::Stereo, vec![mono.clone(), mono])
@@ -298,7 +306,8 @@ fn m9_stem_separation_voice_isolation_providers_and_visual_lints() {
         left[i] = bass + voice + hiss;
         right[i] = bass + voice - hiss;
     }
-    let mix = AudioBuffer::from_channels(sr, AudioChannelLayout::Stereo, vec![left, right]).unwrap();
+    let mix =
+        AudioBuffer::from_channels(sr, AudioChannelLayout::Stereo, vec![left, right]).unwrap();
     let stems = separate_stems(&mix).unwrap();
     assert_eq!(stems.vocals.channels[0].len(), n);
     assert_eq!(stems.drums.channels[0].len(), n);
@@ -461,7 +470,7 @@ fn m9_stem_separation_voice_isolation_providers_and_visual_lints() {
     let black = FrameBuffer {
         width: 16,
         height: 16,
-        rgba: vec![0, 0, 0, 255].repeat(256),
+        rgba: [0, 0, 0, 255].repeat(256),
     };
     let report = lint_timeline_visuals(&bus.timeline, &[(0, black)], &VisualLintConfig::default());
     assert!(report

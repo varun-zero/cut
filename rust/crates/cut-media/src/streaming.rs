@@ -200,7 +200,10 @@ pub struct StreamEncodeReport {
 
 /// Returns candidate LGPL/BSD FFmpeg video encoder names (never GPL `libx264` or `libx265`).
 #[must_use]
-pub fn candidate_video_encoders(codec: VideoExportCodec, hwaccel: HwAccelMode) -> Vec<&'static str> {
+pub fn candidate_video_encoders(
+    codec: VideoExportCodec,
+    hwaccel: HwAccelMode,
+) -> Vec<&'static str> {
     let mut list = Vec::new();
     match (codec, hwaccel) {
         (VideoExportCodec::H264, HwAccelMode::VideoToolbox) => list.push("h264_videotoolbox"),
@@ -302,12 +305,7 @@ pub fn build_streaming_ffmpeg_args(
         VideoExportCodec::Vp9 => {
             if config.bitrate.is_none() {
                 let crf = config.crf.unwrap_or(30);
-                args.extend([
-                    "-b:v".into(),
-                    "0".into(),
-                    "-crf".into(),
-                    crf.to_string(),
-                ]);
+                args.extend(["-b:v".into(), "0".into(), "-crf".into(), crf.to_string()]);
             }
             if config.transparent {
                 args.extend(["-auto-alt-ref".into(), "0".into()]);
@@ -535,9 +533,9 @@ where
     let mut completed: u64 = 0;
 
     // Helper closure to evaluate a chunk of frame indices in parallel in deterministic order.
+    type ChunkOutputs = Vec<Option<Result<(u64, Vec<u8>, String), MediaError>>>;
     let render_chunk = |chunk: &[u64]| -> Result<Vec<(u64, Vec<u8>, String)>, MediaError> {
-        let mut results: Vec<Option<Result<(u64, Vec<u8>, String), MediaError>>> =
-            (0..chunk.len()).map(|_| None).collect();
+        let mut results: ChunkOutputs = (0..chunk.len()).map(|_| None).collect();
 
         std::thread::scope(|scope| {
             let chunk_per_worker = chunk.len().div_ceil(concurrency).max(1);
@@ -951,7 +949,7 @@ where
                 let chunk_hash = compute_chunk_cache_key(&frame_hashes, config.codec.as_str());
                 return Ok(StreamEncodeReport {
                     output_paths: vec![output_path.to_path_buf()],
-                    frames_rendered: completed,
+                    frames_rendered: total_to_render,
                     width: out_w,
                     height: out_h,
                     fps: config.fps,
@@ -981,10 +979,7 @@ fn sequence_frame_path(base: &Path, frame_idx: u64, ext: &str) -> PathBuf {
         base.join(format!("frame_{frame_idx:06}.{ext}"))
     } else {
         let parent = base.parent().unwrap_or_else(|| Path::new("."));
-        let stem = base
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("frame");
+        let stem = base.file_stem().and_then(|s| s.to_str()).unwrap_or("frame");
         parent.join(format!("{stem}_{frame_idx:06}.{ext}"))
     }
 }
@@ -1096,8 +1091,8 @@ fn encode_audio_only_streaming(
         let num_samples = buf.num_samples();
         let mut interleaved = Vec::with_capacity(num_samples * channels * 4);
         for i in 0..num_samples {
-            for ch in 0..channels {
-                let sample = buf.channels[ch].get(i).copied().unwrap_or(0.0);
+            for channel in buf.channels.iter().take(channels) {
+                let sample = channel.get(i).copied().unwrap_or(0.0);
                 interleaved.extend_from_slice(&sample.to_le_bytes());
             }
         }
@@ -1170,10 +1165,9 @@ where
             .unwrap_or(0.0);
 
         let mut sink = |frame_seq: u64, rgba: &[u8]| -> Result<(), MediaError> {
-            let ts_ms =
-                ((frame_seq as f64) * 1000.0 / f64::from(spec.fps.max(1))).round() as u64;
+            let ts_ms = ((frame_seq as f64) * 1000.0 / f64::from(spec.fps.max(1))).round() as u64;
             let mut bgra = Vec::with_capacity(rgba.len());
-            for px in rgba.chunks_exact(4) {
+            for px in rgba.as_chunks::<4>().0 {
                 bgra.push(px[2]);
                 bgra.push(px[1]);
                 bgra.push(px[0]);
@@ -1187,12 +1181,8 @@ where
                 let channels = buf.num_channels().max(1);
                 let mut pcm = Vec::with_capacity((slice_end - audio_cursor) * channels * 2);
                 for s in audio_cursor..slice_end {
-                    for ch in 0..channels {
-                        let sample = buf.channels[ch]
-                            .get(s)
-                            .copied()
-                            .unwrap_or(0.0)
-                            .clamp(-1.0, 1.0);
+                    for channel in buf.channels.iter().take(channels) {
+                        let sample = channel.get(s).copied().unwrap_or(0.0).clamp(-1.0, 1.0);
                         let i16_val = (sample * 32767.0).round() as i16;
                         pcm.extend_from_slice(&i16_val.to_le_bytes());
                     }
@@ -1285,7 +1275,9 @@ fn write_mkv_stream_header<W: Write>(
     w.write_all(&ebml_element(&[0x1A, 0x45, 0xDF, 0xA3], &ebml_body))?;
 
     // Segment with unknown streaming size (0x01FFFFFFFFFFFFFF)
-    w.write_all(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])?;
+    w.write_all(&[
+        0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    ])?;
 
     // Info: TimestampScale = 1_000_000 ns (1 ms)
     let mut info = Vec::new();

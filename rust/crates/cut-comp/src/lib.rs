@@ -45,9 +45,6 @@ pub use schema::{
     extract_sequence_spans, validate_props_against_schema, write_back_default_props,
     write_back_sequence_timing, SequenceSpan,
 };
-pub use templates::{
-    builtin_templates, get_template, list_template_summaries, TemplateInfo, TemplateSummary,
-};
 pub use stdlib::{
     audio_buffer_to_summary, create_tiktok_style_captions, default_google_fonts_cache_dir,
     evolve_path, fill_text_box, fit_text, get_audio_data, get_bounding_box, get_length,
@@ -59,6 +56,9 @@ pub use stdlib::{
     translate_path, visualize_audio, warp_path, AudioDataSummary, CaptionEntry, EvolvePathResult,
     FillTextBoxState, FitTextResult, LoadedFontInfo, PathBoundingBox, PathInstruction, PathPoint,
     SfxPreset, ShapeGeometry, TextMetrics, TikTokPage, TikTokToken, VideoMetadata,
+};
+pub use templates::{
+    builtin_templates, get_template, list_template_summaries, TemplateInfo, TemplateSummary,
 };
 pub use transpile::{
     compile_module_bundle, lint_source_determinism, transpile_single_module, ModuleBundle,

@@ -153,13 +153,12 @@ impl WasmPlayerSession {
     /// Executes any `cut-core` atomic undoable `Command` encoded as JSON.
     pub fn execute_core_command_json(&mut self, cmd_json: &str) -> Result<Value, WasmPlayerError> {
         let cmd: Command = serde_json::from_str(cmd_json)?;
-        let outcome = self
-            .bus
-            .execute_with_diff(&cmd, false, None)
-            .map_err(|e| WasmPlayerError::Command {
+        let outcome = self.bus.execute_with_diff(&cmd, false, None).map_err(|e| {
+            WasmPlayerError::Command {
                 code: e.code,
                 message: e.message,
-            })?;
+            }
+        })?;
         let new_dur = self.duration_in_frames();
         if self.out_frame < new_dur.saturating_sub(1) && self.duration_override.is_none() {
             self.out_frame = new_dur.saturating_sub(1);
@@ -189,7 +188,10 @@ impl WasmPlayerSession {
     }
 
     /// Executes a typed `<cut-player>` command and returns the updated snapshot with drained events.
-    pub fn execute(&mut self, cmd: WasmPlayerCommand) -> Result<WasmPlayerSnapshot, WasmPlayerError> {
+    pub fn execute(
+        &mut self,
+        cmd: WasmPlayerCommand,
+    ) -> Result<WasmPlayerSnapshot, WasmPlayerError> {
         let max_frame = self.duration_in_frames().saturating_sub(1);
         match cmd {
             WasmPlayerCommand::Play => {
@@ -242,7 +244,8 @@ impl WasmPlayerSession {
                                 .clamp(self.in_frame, range_end);
                             if next != self.current_frame {
                                 self.current_frame = next;
-                                self.events.push(WasmPlayerEvent::FrameUpdate { frame: next });
+                                self.events
+                                    .push(WasmPlayerEvent::FrameUpdate { frame: next });
                             }
                         } else {
                             self.current_frame = range_end;
@@ -250,14 +253,16 @@ impl WasmPlayerSession {
                             self.is_playing = false;
                             self.events
                                 .push(WasmPlayerEvent::FrameUpdate { frame: range_end });
-                            self.events.push(WasmPlayerEvent::Ended { frame: range_end });
+                            self.events
+                                .push(WasmPlayerEvent::Ended { frame: range_end });
                         }
                     } else {
-                        let next = (self.fractional_frame.floor() as u64)
-                            .clamp(self.in_frame, range_end);
+                        let next =
+                            (self.fractional_frame.floor() as u64).clamp(self.in_frame, range_end);
                         if next != self.current_frame {
                             self.current_frame = next;
-                            self.events.push(WasmPlayerEvent::FrameUpdate { frame: next });
+                            self.events
+                                .push(WasmPlayerEvent::FrameUpdate { frame: next });
                         }
                     }
                 }

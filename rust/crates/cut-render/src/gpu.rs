@@ -183,7 +183,7 @@ impl GpuCompositor {
             &wgpu::DeviceDescriptor {
                 label: Some("cut-render-device"),
                 required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::downlevel_defaults(),
+                required_limits: adapter.limits(),
                 memory_hints: wgpu::MemoryHints::Performance,
             },
             None,

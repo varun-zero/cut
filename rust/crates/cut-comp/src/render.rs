@@ -298,7 +298,14 @@ fn render_node_direct(
         && (!laid.children.is_empty()
             || matches!(
                 laid.node.kind.as_str(),
-                "img" | "video" | "gif" | "lottie" | "canvas2d" | "svg_path" | "scene3d" | "html_layer"
+                "img"
+                    | "video"
+                    | "gif"
+                    | "lottie"
+                    | "canvas2d"
+                    | "svg_path"
+                    | "scene3d"
+                    | "html_layer"
             )) {
         build_clip_mask(target.width(), target.height(), rect, radius, clip_mask)
     } else {
@@ -844,8 +851,8 @@ fn apply_video_tone_mapping(buf: &mut RgbaBuffer, mode: &str) {
         return;
     }
     for px in buf.rgba.as_chunks_mut::<4>().0 {
-        for c in 0..3 {
-            let v = f32::from(px[c]) / 255.0;
+        for value in px.iter_mut().take(3) {
+            let v = f32::from(*value) / 255.0;
             let mapped = match m.as_str() {
                 "reinhard" => v / (1.0 + v) * 2.0,
                 "aces" => {
@@ -863,7 +870,7 @@ fn apply_video_tone_mapping(buf: &mut RgbaBuffer, mode: &str) {
                 }
                 _ => v,
             };
-            px[c] = (mapped.clamp(0.0, 1.0) * 255.0).round() as u8;
+            *value = (mapped.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
     }
 }
@@ -1072,7 +1079,8 @@ fn render_transition_node(
                 let max_r = cx.hypot(cy);
                 let r = (max_r * p).max(1.0);
                 if let Some(oval) = Rect::from_xywh(cx - r, cy - r, r * 2.0, r * 2.0) {
-                    if let (Some(path), Some(mut m)) = (PathBuilder::from_oval(oval), Mask::new(w, h))
+                    if let (Some(path), Some(mut m)) =
+                        (PathBuilder::from_oval(oval), Mask::new(w, h))
                     {
                         m.fill_path(&path, FillRule::Winding, true, Transform::identity());
                         mask = Some(m);
@@ -1151,7 +1159,7 @@ fn draw_light_leak_node(
             (base_hue + 28.0).rem_euclid(360.0),
         ),
         (
-            rect.x + rect.width * (0.50 + 0.20 * ((p * 6.28318).sin() as f32)),
+            rect.x + rect.width * (0.50 + 0.20 * ((p * std::f64::consts::TAU).sin() as f32)),
             rect.y + rect.height * 0.50,
             rect.width.max(rect.height) * 0.35,
             (base_hue + 52.0).rem_euclid(360.0),
@@ -1162,8 +1170,14 @@ fn draw_light_leak_node(
         let css = format!("hsl({hue:.1}, 95%, 60%)");
         let rgb = parse_css_color(&css).unwrap_or([1.0, 0.55, 0.18, 1.0]);
         let stops = vec![
-            GradientStop::new(0.0, rgba_to_skia([rgb[0], rgb[1], rgb[2], strength * 0.85], 1.0)),
-            GradientStop::new(0.55, rgba_to_skia([rgb[0], rgb[1], rgb[2], strength * 0.32], 1.0)),
+            GradientStop::new(
+                0.0,
+                rgba_to_skia([rgb[0], rgb[1], rgb[2], strength * 0.85], 1.0),
+            ),
+            GradientStop::new(
+                0.55,
+                rgba_to_skia([rgb[0], rgb[1], rgb[2], strength * 0.32], 1.0),
+            ),
             GradientStop::new(1.0, Color::TRANSPARENT),
         ];
         if let Some(shader) = RadialGradient::new(
@@ -1180,7 +1194,13 @@ fn draw_light_leak_node(
                 anti_alias: true,
                 ..Paint::default()
             };
-            target.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), clip_mask);
+            target.fill_path(
+                &path,
+                &paint,
+                FillRule::Winding,
+                Transform::identity(),
+                clip_mask,
+            );
         }
     }
 }

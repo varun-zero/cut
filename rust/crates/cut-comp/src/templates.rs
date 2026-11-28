@@ -282,7 +282,5 @@ pub fn get_template(id: &str) -> Option<TemplateInfo> {
         "metrics" => "metrics-dashboard",
         other => other,
     };
-    builtin_templates()
-        .into_iter()
-        .find(|t| t.id == canonical)
+    builtin_templates().into_iter().find(|t| t.id == canonical)
 }

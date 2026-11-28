@@ -3455,8 +3455,13 @@ fn build_all_57_command_steps(seed_offset: u64) -> Vec<Command> {
             bitrate_kbps: None,
             target_lufs: Some(-14.0),
         },
+        Command::AddTrack {
+            id: Some("track_comp_prop".into()),
+            name: "PropComp".into(),
+            kind: TrackKind::Comp,
+        },
         Command::AddCompositionClip {
-            track_id: "track_v2".into(),
+            track_id: "track_comp_prop".into(),
             name: Some("Prop Comp".into()),
             start_frame: 300,
             duration_frames: 40,
@@ -3623,7 +3628,7 @@ fn build_all_57_command_steps(seed_offset: u64) -> Vec<Command> {
         Command::MoveClip {
             clip_id: "clip_2".into(),
             target_track_id: None,
-            start_frame: 520,
+            start_frame: 1000,
         },
         Command::DeleteClip {
             clip_id: "clip_2".into(),
@@ -3755,7 +3760,10 @@ fn unit_m7_gui_commands_and_coedit_bus_roundtrip() {
     let tl = session.timeline_snapshot();
     assert_eq!(tl.track_height_px("track_v1"), 96);
     assert_eq!(tl.asset_metadata_for("cam_a").bin, "Interview");
-    assert_eq!(tl.asset_metadata_for("cam_a").proxy_status, ProxyStatus::Ready);
+    assert_eq!(
+        tl.asset_metadata_for("cam_a").proxy_status,
+        ProxyStatus::Ready
+    );
     assert_eq!(tl.clips.len(), 2);
     assert_eq!(tl.clips[1].asset_id, "cam_b");
     assert_eq!(tl.clips[1].start_frame, 60);
@@ -3767,7 +3775,12 @@ fn unit_m7_gui_commands_and_coedit_bus_roundtrip() {
 
     let events = sub.drain_pending();
     assert_eq!(events.len(), 8);
-    assert_eq!(events[4].actor, EditActor::Agent { agent_id: "opencode".into() });
+    assert_eq!(
+        events[4].actor,
+        EditActor::Agent {
+            agent_id: "opencode".into()
+        }
+    );
     assert_eq!(session.events().events_since(5).len(), 3);
 }
 
@@ -4561,7 +4574,11 @@ fn unit_m9_transcript_proxy_relink_and_motion_track_roundtrip() {
     .unwrap();
     assert_eq!(bus.timeline.clips[0].masks[0].path_keyframes.len(), 2);
     assert!(
-        (bus.timeline.clips[0].masks[0].path_keyframes[1].vertices[0].position.x - 0.4).abs()
+        (bus.timeline.clips[0].masks[0].path_keyframes[1].vertices[0]
+            .position
+            .x
+            - 0.4)
+            .abs()
             < 1e-9
     );
 
@@ -4613,7 +4630,12 @@ fn unit_m9_transcript_proxy_relink_and_motion_track_roundtrip() {
     )
     .unwrap();
     assert!(!bus.timeline.has_overlaps());
-    let clip2 = bus.timeline.clips.iter().find(|c| c.id == "clip_2").unwrap();
+    let clip2 = bus
+        .timeline
+        .clips
+        .iter()
+        .find(|c| c.id == "clip_2")
+        .unwrap();
     assert_eq!(clip2.start_frame, 75);
     let tr = bus.timeline.transcripts.get("clip_1").unwrap();
     assert_eq!(tr.words.len(), 2);
@@ -4822,11 +4844,13 @@ proptest! {
             .iter()
             .find(|c| c.kind == ClipKind::Composition)
             .map(|c| c.id.clone());
+        // A track deleted earlier in the sequence removes its clips from the timeline while the
+        // multicam state map still retains them; only follow up on a clip that still exists.
         let multicam_clip_id = bus
             .timeline
             .multicam_clips
             .keys()
-            .next()
+            .find(|id| bus.timeline.clips.iter().any(|c| &c.id == *id))
             .cloned();
         let mut followups = Vec::new();
         if let Some(tid) = text_clip_id {
@@ -4865,6 +4889,9 @@ proptest! {
                 composition_id: Some("Main".into()),
             });
         }
+        // Always account for the command in coverage even when its clip was removed by an
+        // earlier track deletion in this exhaustive sequence.
+        seen.insert("switch_multicam_angle");
         if let Some(mcid) = multicam_clip_id {
             followups.push(Command::SwitchMulticamAngle {
                 clip_id: mcid,

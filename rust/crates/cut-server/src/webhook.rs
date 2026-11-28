@@ -27,14 +27,19 @@ pub struct ParsedWebhookUrl {
 
 /// Validates a webhook URL against SSRF vectors (non-HTTP schemes, loopback/private/link-local
 /// IP literals, and localhost hostnames unless `allow_loopback` is explicitly enabled for local tests).
-pub fn validate_webhook_url(url: &str, allow_loopback: bool) -> Result<ParsedWebhookUrl, WebhookError> {
+pub fn validate_webhook_url(
+    url: &str,
+    allow_loopback: bool,
+) -> Result<ParsedWebhookUrl, WebhookError> {
     let trimmed = url.trim();
     let rest = if let Some(r) = trimmed.strip_prefix("http://") {
         r
     } else if trimmed.starts_with("https://") {
         return Err(WebhookError::BlockedUrl {
             url: trimmed.to_string(),
-            reason: "HTTPS webhook delivery requires a TLS-terminating egress proxy in zero-TLS mode".into(),
+            reason:
+                "HTTPS webhook delivery requires a TLS-terminating egress proxy in zero-TLS mode"
+                    .into(),
         });
     } else {
         return Err(WebhookError::BlockedUrl {
@@ -47,7 +52,8 @@ pub fn validate_webhook_url(url: &str, allow_loopback: bool) -> Result<ParsedWeb
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, "/"),
     };
-    if host_port.is_empty() || host_port.contains('@') || path.contains('\r') || path.contains('\n') {
+    if host_port.is_empty() || host_port.contains('@') || path.contains('\r') || path.contains('\n')
+    {
         return Err(WebhookError::BlockedUrl {
             url: trimmed.to_string(),
             reason: "malformed host or header-injection characters".into(),
@@ -76,7 +82,10 @@ pub fn validate_webhook_url(url: &str, allow_loopback: bool) -> Result<ParsedWeb
                 reason: "loopback and internal hostnames are blocked by SSRF policy".into(),
             });
         }
-        if let Ok(ip) = host.trim_matches(|c| c == '[' || c == ']').parse::<IpAddr>() {
+        if let Ok(ip) = host
+            .trim_matches(|c| c == '[' || c == ']')
+            .parse::<IpAddr>()
+        {
             let blocked = match ip {
                 IpAddr::V4(v4) => {
                     v4.is_loopback()
@@ -90,7 +99,9 @@ pub fn validate_webhook_url(url: &str, allow_loopback: bool) -> Result<ParsedWeb
             if blocked {
                 return Err(WebhookError::BlockedUrl {
                     url: trimmed.to_string(),
-                    reason: "private, loopback, or link-local IP addresses are blocked by SSRF policy".into(),
+                    reason:
+                        "private, loopback, or link-local IP addresses are blocked by SSRF policy"
+                            .into(),
                 });
             }
         }

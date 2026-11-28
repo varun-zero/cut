@@ -183,10 +183,8 @@ fn validate_node(value: &Value, schema: &Value, path: &str) -> Result<(), CompEr
                     }
                 }
                 let prop_schemas = obj.get("properties").and_then(Value::as_object);
-                let disallow_additional = obj
-                    .get("additionalProperties")
-                    .and_then(Value::as_bool)
-                    == Some(false);
+                let disallow_additional =
+                    obj.get("additionalProperties").and_then(Value::as_bool) == Some(false);
                 for (k, v) in map {
                     let child_path = format!("{path}.{k}");
                     if let Some(ps) = prop_schemas.and_then(|p| p.get(k)) {
@@ -235,7 +233,12 @@ fn validate_numeric_bounds(
     Ok(())
 }
 
-fn validate_matrix(value: &Value, expected_len: usize, label: &str, path: &str) -> Result<(), CompError> {
+fn validate_matrix(
+    value: &Value,
+    expected_len: usize,
+    label: &str,
+    path: &str,
+) -> Result<(), CompError> {
     let Some(arr) = value.as_array() else {
         return Err(CompError::SchemaValidation {
             path: path.to_string(),
@@ -245,7 +248,10 @@ fn validate_matrix(value: &Value, expected_len: usize, label: &str, path: &str) 
     if arr.len() != expected_len {
         return Err(CompError::SchemaValidation {
             path: path.to_string(),
-            message: format!("Expected {expected_len} numbers for {label}, got {}.", arr.len()),
+            message: format!(
+                "Expected {expected_len} numbers for {label}, got {}.",
+                arr.len()
+            ),
         });
     }
     for (idx, item) in arr.iter().enumerate() {
@@ -288,11 +294,9 @@ pub fn write_back_default_props(
         0
     };
 
-    let rel_idx = source[search_start..]
-        .find("defaultProps")
-        .ok_or_else(|| {
-            CompError::WriteBack("No defaultProps attribute or property found in source.".into())
-        })?;
+    let rel_idx = source[search_start..].find("defaultProps").ok_or_else(|| {
+        CompError::WriteBack("No defaultProps attribute or property found in source.".into())
+    })?;
     let attr_start = search_start + rel_idx;
 
     let bytes = source.as_bytes();
@@ -451,8 +455,8 @@ pub fn extract_sequence_spans(source: &str) -> Vec<SequenceSpan> {
         let tag_slice = &source[tag_start..tag_end];
         let name = extract_jsx_string_attr(tag_slice, "name");
         let from = extract_jsx_int_attr(tag_slice, "from").unwrap_or(0);
-        let duration_in_frames = extract_jsx_int_attr(tag_slice, "durationInFrames")
-            .and_then(|v| u64::try_from(v).ok());
+        let duration_in_frames =
+            extract_jsx_int_attr(tag_slice, "durationInFrames").and_then(|v| u64::try_from(v).ok());
         spans.push(SequenceSpan {
             index: idx,
             name,
@@ -503,9 +507,8 @@ fn find_sequence_open_tags(source: &str) -> Vec<(usize, usize)> {
     while i + needle.len() <= bytes.len() {
         if &bytes[i..i + needle.len()] == needle {
             let after = bytes.get(i + needle.len()).copied();
-            let valid_boundary = after.is_none_or(|b| {
-                b.is_ascii_whitespace() || b == b'>' || b == b'/'
-            });
+            let valid_boundary =
+                after.is_none_or(|b| b.is_ascii_whitespace() || b == b'>' || b == b'/');
             if valid_boundary {
                 if let Some(tag_end) = find_jsx_tag_end(source, i) {
                     out.push((i, tag_end));
@@ -573,9 +576,7 @@ fn find_attr_span(tag: &str, attr: &str) -> Option<(usize, usize)> {
             continue;
         }
         if &bytes[i..i + needle.len()] == needle {
-            let prev_ok = i == 0
-                || bytes[i - 1].is_ascii_whitespace()
-                || bytes[i - 1] == b'<';
+            let prev_ok = i == 0 || bytes[i - 1].is_ascii_whitespace() || bytes[i - 1] == b'<';
             let mut j = i + needle.len();
             while j < bytes.len() && bytes[j].is_ascii_whitespace() {
                 j += 1;
@@ -621,7 +622,11 @@ fn extract_jsx_string_attr(tag: &str, attr: &str) -> Option<String> {
     if let Some(inner) = trimmed
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
-        .or_else(|| trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+        })
     {
         return Some(inner.to_string());
     }
@@ -651,11 +656,7 @@ fn extract_jsx_int_attr(tag: &str, attr: &str) -> Option<i64> {
     inner.parse::<i64>().ok()
 }
 
-fn replace_or_insert_jsx_num_attr(
-    tag: &str,
-    attr: &str,
-    value: i64,
-) -> Result<String, CompError> {
+fn replace_or_insert_jsx_num_attr(tag: &str, attr: &str, value: i64) -> Result<String, CompError> {
     let replacement = format!("{attr}={{{value}}}");
     if let Some((start, end)) = find_attr_span(tag, attr) {
         let mut out = String::with_capacity(tag.len() + replacement.len());
@@ -680,4 +681,3 @@ fn replace_or_insert_jsx_num_attr(
     out.push_str(&tag[insert_pos..]);
     Ok(out)
 }
-

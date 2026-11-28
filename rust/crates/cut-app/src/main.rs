@@ -22,12 +22,12 @@ use cut_core::{
     AudioChannelLayout, AudioExportFormat, AudioExportSpec, Command, CommandBus,
     SharedProjectSession, Timeline, TrackKind,
 };
+#[cfg(not(feature = "ffmpeg-native"))]
+use cut_media::export_mp4_headless;
 use cut_media::{
     export_audio_file, load_batch_rows, run_batch_render_queue, BatchRenderSpec, RenderCache,
     VideoExportCodec,
 };
-#[cfg(not(feature = "ffmpeg-native"))]
-use cut_media::export_mp4_headless;
 #[cfg(feature = "ffmpeg-native")]
 use cut_media::{export_mp4_native, export_mp4_with_audio_native, AudioMuxCodec, AvExportSpec};
 use cut_render::{
@@ -242,8 +242,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 search_dirs,
                 write_project,
             } => {
-                let matches =
-                    run_media_relink(&project, &search_dirs, write_project.as_deref())?;
+                let matches = run_media_relink(&project, &search_dirs, write_project.as_deref())?;
                 println!("{}", serde_json::to_string_pretty(&matches)?);
             }
             MediaSubcommand::Collect {
@@ -271,11 +270,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         };
                         println!(
                             "{:<22} {:<18} ~{:>3} MB  [{}]  {}",
-                            m.spec.id,
-                            m.spec.license,
-                            m.spec.approx_size_mb,
-                            state,
-                            m.local_path
+                            m.spec.id, m.spec.license, m.spec.approx_size_mb, state, m.local_path
                         );
                     }
                 }
@@ -532,7 +527,11 @@ async fn run_studio_server(
                         .and_then(|o| bundle(&o))
                         .and_then(|p| get_compositions(&p, &props))
                     {
-                        Ok(list) => (StatusCode::OK, Json(json!({ "ok": true, "compositions": list }))).into_response(),
+                        Ok(list) => (
+                            StatusCode::OK,
+                            Json(json!({ "ok": true, "compositions": list })),
+                        )
+                            .into_response(),
                         Err(e) => (
                             StatusCode::BAD_REQUEST,
                             Json(json!({ "ok": false, "error": e.to_string() })),
@@ -583,7 +582,12 @@ async fn run_studio_server(
 }
 
 fn handle_exec_command(args: cli::ExecArgs) -> Result<(), Box<dyn std::error::Error>> {
-    let mut bus = CommandBus::new(Timeline::new("headless_project", 30, args.width, args.height));
+    let mut bus = CommandBus::new(Timeline::new(
+        "headless_project",
+        30,
+        args.width,
+        args.height,
+    ));
     let raw = fs::read_to_string(&args.batch)?;
     let commands: Vec<Command> = serde_json::from_str(&raw)?;
     let summaries = bus.execute_batch(&commands, args.dry_run)?;
@@ -691,14 +695,13 @@ fn handle_exec_command(args: cli::ExecArgs) -> Result<(), Box<dyn std::error::Er
                         audio_bitrate_kbps: 192,
                         output_path: &out_path,
                     };
-                    let report =
-                        export_mp4_with_audio_native(&av_spec, mixed, &mut |frame_idx| {
-                            compositor
-                                .render_frame(timeline, frame_idx, &mut source)
-                                .expect("compositor render should succeed during export")
-                                .frame
-                                .rgba
-                        })?;
+                    let report = export_mp4_with_audio_native(&av_spec, mixed, &mut |frame_idx| {
+                        compositor
+                            .render_frame(timeline, frame_idx, &mut source)
+                            .expect("compositor render should succeed during export")
+                            .frame
+                            .rgba
+                    })?;
                     println!(
                         "Exported native A/V ({}x{}, video={}, audio={} @ {} Hz, frames={}, {:.2} LUFS) -> {}",
                         report.video.width,
@@ -820,14 +823,9 @@ mod tests {
             _ => panic!("expected Render subcommand"),
         }
 
-        assert!(Cli::try_parse_from([
-            "cut",
-            "gui",
-            "--keymap",
-            "resolve",
-            "--workspace",
-            "color",
-        ])
+        assert!(Cli::try_parse_from(
+            ["cut", "gui", "--keymap", "resolve", "--workspace", "color",]
+        )
         .is_ok());
         assert!(Cli::try_parse_from(["cut", "studio", "src/index.tsx"]).is_ok());
         assert!(Cli::try_parse_from(["cut", "studio", "src/index.tsx", "--native"]).is_ok());
@@ -843,7 +841,10 @@ mod tests {
     #[test]
     fn cli_env_file_init_template_doctor_skills_and_benchmark() {
         let env_map = parse_env_str("# comment\nAPI_HOST=render.local\nexport THEME=\"orange\"\n");
-        assert_eq!(env_map.get("API_HOST").map(String::as_str), Some("render.local"));
+        assert_eq!(
+            env_map.get("API_HOST").map(String::as_str),
+            Some("render.local")
+        );
         assert_eq!(env_map.get("THEME").map(String::as_str), Some("orange"));
 
         let tmp = tempfile::tempdir().unwrap();
@@ -892,7 +893,10 @@ mod tests {
         assert_eq!(installed.len(), 15);
         for p in installed {
             let text = std::fs::read_to_string(p).unwrap();
-            assert!(text.starts_with("---\nname:"));
+            assert!(
+                text.starts_with("---\nname:") || text.starts_with("---\r\nname:"),
+                "installed SKILL.md must begin with YAML frontmatter"
+            );
         }
 
         // `cut benchmark` produces deterministic hashes
@@ -994,7 +998,11 @@ mod tests {
         .unwrap();
 
         let project_path = tmp.path().join("project.json");
-        std::fs::write(&project_path, serde_json::to_vec_pretty(&bus.timeline).unwrap()).unwrap();
+        std::fs::write(
+            &project_path,
+            serde_json::to_vec_pretty(&bus.timeline).unwrap(),
+        )
+        .unwrap();
 
         let relinked_path = tmp.path().join("project_relinked.json");
         let matches = run_media_relink(&project_path, &[alt_dir], Some(&relinked_path)).unwrap();
@@ -1002,9 +1010,13 @@ mod tests {
         assert_eq!(matches[0].asset_id, "a2");
 
         let proxied_path = tmp.path().join("project_proxied.json");
-        let proxy_reports =
-            run_media_proxy(&relinked_path, &proxy_dir, "quarter_720p", Some(&proxied_path))
-                .unwrap();
+        let proxy_reports = run_media_proxy(
+            &relinked_path,
+            &proxy_dir,
+            "quarter_720p",
+            Some(&proxied_path),
+        )
+        .unwrap();
         assert_eq!(proxy_reports.len(), 2);
         let proxied_tl: Timeline =
             serde_json::from_str(&std::fs::read_to_string(&proxied_path).unwrap()).unwrap();

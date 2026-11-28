@@ -2,9 +2,7 @@
 //! (`.fcpxml` v1.10), and CMX3600 Edit Decision Lists (`.edl`).
 
 use crate::MediaError;
-use cut_core::{
-    Clip, ClipColorLabel, Command, CommandBus, Timeline, TrackKind, TransitionKind,
-};
+use cut_core::{Clip, ClipColorLabel, Command, CommandBus, Timeline, TrackKind, TransitionKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -128,7 +126,8 @@ pub fn export_otio(timeline: &Timeline) -> Result<String, MediaError> {
                 }));
             }
 
-            if clip.transition_in.kind != TransitionKind::None && clip.transition_in.duration_frames > 0
+            if clip.transition_in.kind != TransitionKind::None
+                && clip.transition_in.duration_frames > 0
             {
                 let half = (clip.transition_in.duration_frames / 2).max(1);
                 children.push(json!({
@@ -318,7 +317,7 @@ pub fn import_otio(otio_json: &str) -> Result<Timeline, MediaError> {
 
         if !bus.timeline.tracks.iter().any(|t| t.id == track_id) {
             bus.execute(
-                Command::AddTrack {
+                &Command::AddTrack {
                     id: Some(track_id.clone()),
                     name: track_name,
                     kind,
@@ -373,7 +372,11 @@ pub fn import_otio(otio_json: &str) -> Result<Timeline, MediaError> {
                         .get("metadata")
                         .and_then(|m| m.get("cut_asset_id"))
                         .and_then(Value::as_str)
-                        .or_else(|| media_ref.and_then(|r| r.get("name")).and_then(Value::as_str))
+                        .or_else(|| {
+                            media_ref
+                                .and_then(|r| r.get("name"))
+                                .and_then(Value::as_str)
+                        })
                         .unwrap_or(&clip_name)
                         .to_string();
                     let target_url = media_ref
@@ -389,7 +392,7 @@ pub fn import_otio(otio_json: &str) -> Result<Timeline, MediaError> {
 
                     if !registered_assets.contains_key(&asset_id) {
                         let _ = bus.execute(
-                            Command::RegisterAsset {
+                            &Command::RegisterAsset {
                                 id: asset_id.clone(),
                                 path: target_url,
                                 duration_frames: avail_dur,
@@ -434,7 +437,7 @@ pub fn import_otio(otio_json: &str) -> Result<Timeline, MediaError> {
                 .unwrap_or("")
                 .to_string();
             let _ = bus.execute(
-                Command::AddMarker {
+                &Command::AddMarker {
                     start_frame,
                     duration_frames: dur,
                     label,
@@ -666,8 +669,14 @@ pub fn import_fcpxml(xml: &str) -> Result<Timeline, MediaError> {
             }
         } else if tag.name == "asset" {
             if let Some(id) = tag.attr("id") {
-                let name = tag.attr("name").map(xml_unescape).unwrap_or_else(|| id.to_string());
-                let src = tag.attr("src").map(xml_unescape).unwrap_or_else(|| name.clone());
+                let name = tag
+                    .attr("name")
+                    .map(xml_unescape)
+                    .unwrap_or_else(|| id.to_string());
+                let src = tag
+                    .attr("src")
+                    .map(xml_unescape)
+                    .unwrap_or_else(|| name.clone());
                 let dur = tag
                     .attr("duration")
                     .map(|d| parse_fcpxml_time_frames(d, fps))
@@ -680,7 +689,7 @@ pub fn import_fcpxml(xml: &str) -> Result<Timeline, MediaError> {
     let mut bus = CommandBus::new(Timeline::new(project_name, fps, width, height));
     for (asset_name, src, dur) in assets_by_ref.values() {
         let _ = bus.execute(
-            Command::RegisterAsset {
+            &Command::RegisterAsset {
                 id: asset_name.clone(),
                 path: src.clone(),
                 duration_frames: *dur,
@@ -745,7 +754,7 @@ pub fn import_fcpxml(xml: &str) -> Result<Timeline, MediaError> {
             };
             if !bus.timeline.tracks.iter().any(|t| t.id == track_id) {
                 bus.execute(
-                    Command::AddTrack {
+                    &Command::AddTrack {
                         id: Some(track_id.clone()),
                         name: track_id.clone(),
                         kind: track_kind,
@@ -781,7 +790,7 @@ pub fn import_fcpxml(xml: &str) -> Result<Timeline, MediaError> {
                 .unwrap_or_else(|| "Marker".into());
             let notes = tag.attr("note").map(xml_unescape).unwrap_or_default();
             let _ = bus.execute(
-                Command::AddMarker {
+                &Command::AddMarker {
                     start_frame: start,
                     duration_frames: duration,
                     label,
@@ -957,7 +966,10 @@ pub fn export_edl(timeline: &Timeline) -> Result<String, MediaError> {
         let (edit_type, trans_dur) = if clip.transition_in.kind != TransitionKind::None
             && clip.transition_in.duration_frames > 0
         {
-            ("D", format!("{:03}", clip.transition_in.duration_frames.min(999)))
+            (
+                "D",
+                format!("{:03}", clip.transition_in.duration_frames.min(999)),
+            )
         } else {
             ("C", "   ".to_string())
         };
@@ -987,12 +999,7 @@ pub fn export_edl(timeline: &Timeline) -> Result<String, MediaError> {
 }
 
 /// Imports a CMX3600 `.edl` string into a validated `Timeline`.
-pub fn import_edl(
-    edl: &str,
-    fps: u32,
-    width: u32,
-    height: u32,
-) -> Result<Timeline, MediaError> {
+pub fn import_edl(edl: &str, fps: u32, width: u32, height: u32) -> Result<Timeline, MediaError> {
     let fps = fps.max(1);
     let mut title = "imported_edl".to_string();
 
@@ -1089,7 +1096,7 @@ pub fn import_edl(
         let clip_name = ev.clip_name.unwrap_or_else(|| asset_id.clone());
         if !bus.timeline.assets.iter().any(|a| a.id == asset_id) {
             let _ = bus.execute(
-                Command::RegisterAsset {
+                &Command::RegisterAsset {
                     id: asset_id.clone(),
                     path: asset_id.clone(),
                     duration_frames: ev.src_in + dur,
@@ -1135,7 +1142,7 @@ struct ImportedClipSpec<'a> {
 fn add_imported_clip(bus: &mut CommandBus, spec: &ImportedClipSpec<'_>) -> Result<(), MediaError> {
     if spec.duration_frames >= 2 && spec.source_in_frame > 0 {
         bus.execute(
-            Command::OverwriteEdit {
+            &Command::OverwriteEdit {
                 track_id: spec.track_id.to_string(),
                 asset_id: spec.asset_id.to_string(),
                 name: Some(spec.name.to_string()),
@@ -1149,7 +1156,7 @@ fn add_imported_clip(bus: &mut CommandBus, spec: &ImportedClipSpec<'_>) -> Resul
         .map_err(|e| MediaError::Interchange(e.message))?;
     } else {
         bus.execute(
-            Command::AddClip {
+            &Command::AddClip {
                 track_id: spec.track_id.to_string(),
                 asset_id: spec.asset_id.to_string(),
                 name: Some(spec.name.to_string()),
@@ -1171,7 +1178,7 @@ fn add_imported_clip(bus: &mut CommandBus, spec: &ImportedClipSpec<'_>) -> Resul
             .map(|c| c.id.clone())
         {
             let _ = bus.execute(
-                Command::SetTransition {
+                &Command::SetTransition {
                     clip_id,
                     edge: "in".into(),
                     kind,

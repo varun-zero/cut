@@ -208,7 +208,7 @@ fn fuzzy_score(needle: &str, haystack: &str) -> i32 {
     let mut consecutive = 0i32;
     for nc in needle.chars() {
         let mut matched = false;
-        while let Some(hc) = h_chars.next() {
+        for hc in h_chars.by_ref() {
             if hc == nc {
                 consecutive += 1;
                 score += 10 + consecutive * 4;

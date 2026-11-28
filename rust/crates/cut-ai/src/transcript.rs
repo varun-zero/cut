@@ -233,7 +233,8 @@ pub fn transcribe_audio_buffer(
         segments
     };
 
-    for (idx, (start_frame, end_frame, zcr, peak_rms)) in expanded_segments.into_iter().enumerate() {
+    for (idx, (start_frame, end_frame, zcr, peak_rms)) in expanded_segments.into_iter().enumerate()
+    {
         let spk_idx = if use_multi {
             let norm = ((zcr - min_z) / z_span).clamp(0.0, 0.9999);
             (norm * max_spk as f64).floor() as usize + 1

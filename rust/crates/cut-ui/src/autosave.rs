@@ -151,7 +151,11 @@ impl AutosaveManager {
         }
 
         let mut snaps = self.list_snapshots()?;
-        snaps.sort_by(|a, b| b.saved_epoch_ms.cmp(&a.saved_epoch_ms).then_with(|| b.revision.cmp(&a.revision)));
+        snaps.sort_by(|a, b| {
+            b.saved_epoch_ms
+                .cmp(&a.saved_epoch_ms)
+                .then_with(|| b.revision.cmp(&a.revision))
+        });
         for snap in snaps {
             if let Ok((tl, env)) = load_verified_envelope(&snap.path) {
                 return Ok(CrashRecoveryReport {

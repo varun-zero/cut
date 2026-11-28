@@ -984,7 +984,10 @@ fn stdlib_shapes_and_paths_full_geometry_and_evolve() {
         assert!(!shape.path.is_empty());
         assert!(shape.width > 0.0 && shape.height > 0.0);
         let len = get_length(&shape.path).expect("get_length");
-        assert!(len > 10.0, "shape path must have positive length: {shape:?}");
+        assert!(
+            len > 10.0,
+            "shape path must have positive length: {shape:?}"
+        );
         let bbox = get_bounding_box(&shape.path).expect("get_bounding_box");
         assert!(bbox.width > 0.0 && bbox.height > 0.0);
     }
@@ -1252,7 +1255,9 @@ fn scene3d_primitives_and_gltf_parser_deterministic_render() {
     assert_eq!(rgba_hash(&a), rgba_hash(&b));
     let non_bg = a
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|px| px[0] != 11 || px[1] != 11 || px[2] != 11)
         .count();
     assert!(non_bg > 500, "3D scene must rasterize visible geometry");
@@ -1363,7 +1368,7 @@ export default function Live({ label }: { label: string }) {
     reloader.set_frame(12);
 
     let ev1 = reloader.evaluate_current(None).expect("eval v1");
-    assert_eq!(ev1.root.children[0].text.as_deref(), Some("Studio:v1:f12"));
+    assert_eq!(ev1.root.text.as_deref(), Some("Studio:v1:f12"));
 
     // Write a syntax error — hot reloader MUST report error AND keep last good build + frame + props
     std::fs::write(&entry, "export default function Broken( { return <div>; }").expect("write bad");
@@ -1374,10 +1379,7 @@ export default function Live({ label }: { label: string }) {
     let ev_still_good = reloader.evaluate_current(None).expect("last good");
     assert_eq!(reloader.current_frame(), 12);
     assert_eq!(reloader.current_props()["label"], "Studio");
-    assert_eq!(
-        ev_still_good.root.children[0].text.as_deref(),
-        Some("Studio:v1:f12")
-    );
+    assert_eq!(ev_still_good.root.text.as_deref(), Some("Studio:v1:f12"));
 
     // Fix the file — reloader swaps in v2 while preserving frame=12 and label="Studio"
     std::fs::write(
@@ -1396,7 +1398,7 @@ export default function Live({ label }: { label: string }) {
         other => panic!("expected Reloaded on fixed source, got {other:?}"),
     }
     let ev2 = reloader.evaluate_current(None).expect("eval v2");
-    assert_eq!(ev2.root.children[0].text.as_deref(), Some("Studio:v2:f12"));
+    assert_eq!(ev2.root.text.as_deref(), Some("Studio:v2:f12"));
 }
 
 #[test]
@@ -1555,8 +1557,9 @@ export default function Demo() {
     assert_eq!(spans3[1].duration_in_frames, Some(60));
 
     // Recompile the rewritten TSX to guarantee syntactic validity.
-    let compiled = CompiledComposition::from_single_source("seq.tsx", &updated2, RuntimeConfig::default())
-        .expect("rewritten TSX compiles");
+    let compiled =
+        CompiledComposition::from_single_source("seq.tsx", &updated2, RuntimeConfig::default())
+            .expect("rewritten TSX compiles");
     let eval = compiled
         .evaluate_frame(None, 45, &serde_json::json!({}), None)
         .expect("evaluates frame 45");
@@ -1653,4 +1656,3 @@ fn m8_templates_all_13_compile_lint_clean_and_render_deterministically() {
         );
     }
 }
-

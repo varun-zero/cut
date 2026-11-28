@@ -8,6 +8,9 @@ jobs:
   linux:
     name: Linux (fmt, clippy, test, deny, full GPU/FFmpeg)
     runs-on: ubuntu-latest
+    env:
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+      LIBGL_ALWAYS_SOFTWARE: "1"
     defaults:
       run:
         working-directory: rust
@@ -19,7 +22,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ffmpeg pkg-config clang libclang-dev \
             libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev \
-            mesa-vulkan-drivers libvulkan1
+            mesa-vulkan-drivers libvulkan1 \
+            libxkbcommon-dev libwayland-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -68,6 +72,9 @@ jobs:
   bench:
     name: Linux Release Benchmarks (regression threshold)
     runs-on: ubuntu-latest
+    env:
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+      LIBGL_ALWAYS_SOFTWARE: "1"
     defaults:
       run:
         working-directory: rust
@@ -83,7 +90,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ffmpeg pkg-config clang libclang-dev \
             libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev \
-            mesa-vulkan-drivers libvulkan1
+            mesa-vulkan-drivers libvulkan1 \
+            libxkbcommon-dev libwayland-dev libxcb-shape0-dev libxcb-xfixes0-dev
       - uses: dtolnay/rust-toolchain@stable
       - name: Run release compositor and decode benchmarks
         run: cargo bench --workspace

@@ -158,12 +158,7 @@ fn ndc_to_screen(c: Vec4, wf: f32, hf: f32) -> (f32, f32, f32) {
     ((ndc_x * 0.5 + 0.5) * wf, (0.5 - ndc_y * 0.5) * hf, ndc_z)
 }
 
-fn shade_surface(
-    base: [f32; 4],
-    normal: Vec3,
-    view_dir: Vec3,
-    lights: &[Light3DProps],
-) -> [u8; 4] {
+fn shade_surface(base: [f32; 4], normal: Vec3, view_dir: Vec3, lights: &[Light3DProps]) -> [u8; 4] {
     let mut r = 0.0f32;
     let mut g = 0.0f32;
     let mut b = 0.0f32;
@@ -420,9 +415,9 @@ pub fn parse_gltf_meshes(
             .get("uri")
             .and_then(|v| v.as_str())
             .ok_or_else(|| CompError::Render("glTF buffer missing 'uri'.".into()))?;
-        let (_, b64) = uri
-            .split_once("base64,")
-            .ok_or_else(|| CompError::Render("Only base64 data-URI glTF buffers are supported.".into()))?;
+        let (_, b64) = uri.split_once("base64,").ok_or_else(|| {
+            CompError::Render("Only base64 data-URI glTF buffers are supported.".into())
+        })?;
         let raw = BASE64_STANDARD
             .decode(b64.trim())
             .map_err(|e| CompError::Render(format!("Invalid glTF base64 buffer: {e}")))?;
@@ -452,8 +447,9 @@ pub fn parse_gltf_meshes(
                 .get("attributes")
                 .and_then(|a| a.get("POSITION"))
                 .and_then(|v| v.as_u64())
-                .ok_or_else(|| CompError::Render("glTF primitive missing POSITION accessor.".into()))?
-                as usize;
+                .ok_or_else(|| {
+                    CompError::Render("glTF primitive missing POSITION accessor.".into())
+                })? as usize;
             let positions =
                 read_gltf_vec3_accessor(accessors, buffer_views, &decoded_buffers, pos_acc_idx)?;
             if let Some(idx_acc) = prim.get("indices").and_then(|v| v.as_u64()) {
@@ -509,10 +505,7 @@ fn read_gltf_vec3_accessor(
         .ok_or_else(|| CompError::Render(format!("Invalid glTF bufferView {bv_idx}.")))?;
     let buf_idx = bv.get("buffer").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
     let bv_off = bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-    let stride = bv
-        .get("byteStride")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(12) as usize;
+    let stride = bv.get("byteStride").and_then(|v| v.as_u64()).unwrap_or(12) as usize;
     let buf = buffers
         .get(buf_idx)
         .ok_or_else(|| CompError::Render(format!("Invalid glTF buffer {buf_idx}.")))?;
@@ -521,7 +514,9 @@ fn read_gltf_vec3_accessor(
     for i in 0..count {
         let base = bv_off + acc_off + i * stride;
         if base + 12 > buf.len() {
-            return Err(CompError::Render("glTF POSITION buffer out of bounds.".into()));
+            return Err(CompError::Render(
+                "glTF POSITION buffer out of bounds.".into(),
+            ));
         }
         let x = f32::from_le_bytes([buf[base], buf[base + 1], buf[base + 2], buf[base + 3]]);
         let y = f32::from_le_bytes([buf[base + 4], buf[base + 5], buf[base + 6], buf[base + 7]]);
@@ -577,10 +572,12 @@ fn read_gltf_index_accessor(
                 if base + 4 > buf.len() {
                     return Err(CompError::Render("glTF u32 index out of bounds.".into()));
                 }
-                out.push(
-                    u32::from_le_bytes([buf[base], buf[base + 1], buf[base + 2], buf[base + 3]])
-                        as usize,
-                );
+                out.push(u32::from_le_bytes([
+                    buf[base],
+                    buf[base + 1],
+                    buf[base + 2],
+                    buf[base + 3],
+                ]) as usize);
             }
         }
         other => {

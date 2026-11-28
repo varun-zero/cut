@@ -212,18 +212,8 @@ impl WebCodecsMp4Muxer {
         mvhd.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // rate 1.0
         mvhd.extend_from_slice(&0x0100u16.to_be_bytes()); // volume 1.0
         mvhd.extend_from_slice(&[0u8; 10]); // reserved
-        // unity matrix (9 x u32)
-        for v in [
-            0x0001_0000u32,
-            0,
-            0,
-            0,
-            0x0001_0000,
-            0,
-            0,
-            0,
-            0x4000_0000,
-        ] {
+                                            // unity matrix (9 x u32)
+        for v in [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
             mvhd.extend_from_slice(&v.to_be_bytes());
         }
         mvhd.extend_from_slice(&[0u8; 24]); // pre_defined
@@ -269,17 +259,7 @@ fn build_video_trak(video: &WebCodecsVideoConfig) -> Vec<u8> {
     tkhd.extend_from_slice(&0u16.to_be_bytes()); // alternate_group
     tkhd.extend_from_slice(&0u16.to_be_bytes()); // volume (0 for video)
     tkhd.extend_from_slice(&0u16.to_be_bytes()); // reserved
-    for v in [
-        0x0001_0000u32,
-        0,
-        0,
-        0,
-        0x0001_0000,
-        0,
-        0,
-        0,
-        0x4000_0000,
-    ] {
+    for v in [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
         tkhd.extend_from_slice(&v.to_be_bytes());
     }
     tkhd.extend_from_slice(&(video.width << 16).to_be_bytes());
@@ -332,7 +312,11 @@ fn build_video_trak(video: &WebCodecsVideoConfig) -> Vec<u8> {
 
     let (sample_fourcc, cfg_fourcc, default_cfg): ([u8; 4], [u8; 4], &[u8]) = match video.codec {
         WebCodecsVideoCodec::H264 => (*b"avc1", *b"avcC", &[1, 0x42, 0xC0, 0x1E, 0xFF, 0xE0, 0x00]),
-        WebCodecsVideoCodec::Vp9 => (*b"vp09", *b"vpcC", &[1, 0, 0, 0, 0, 10, 0x80, 1, 1, 1, 0, 0]),
+        WebCodecsVideoCodec::Vp9 => (
+            *b"vp09",
+            *b"vpcC",
+            &[1, 0, 0, 0, 0, 10, 0x80, 1, 1, 1, 0, 0],
+        ),
     };
     let cfg_bytes = if video.decoder_config.is_empty() {
         default_cfg
@@ -371,17 +355,7 @@ fn build_audio_trak(audio: &WebCodecsAudioConfig) -> Vec<u8> {
     tkhd.extend_from_slice(&0u16.to_be_bytes());
     tkhd.extend_from_slice(&0x0100u16.to_be_bytes()); // volume 1.0
     tkhd.extend_from_slice(&0u16.to_be_bytes());
-    for v in [
-        0x0001_0000u32,
-        0,
-        0,
-        0,
-        0x0001_0000,
-        0,
-        0,
-        0,
-        0x4000_0000,
-    ] {
+    for v in [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000] {
         tkhd.extend_from_slice(&v.to_be_bytes());
     }
     tkhd.extend_from_slice(&0u32.to_be_bytes());
@@ -428,12 +402,26 @@ fn build_audio_trak(audio: &WebCodecsAudioConfig) -> Vec<u8> {
         WebCodecsAudioCodec::Aac => (
             *b"mp4a",
             *b"esds",
-            &[0, 0, 0, 0, 0x03, 0x19, 0x00, 0x02, 0x00, 0x04, 0x11, 0x40, 0x15],
+            &[
+                0, 0, 0, 0, 0x03, 0x19, 0x00, 0x02, 0x00, 0x04, 0x11, 0x40, 0x15,
+            ],
         ),
         WebCodecsAudioCodec::Opus => (
             *b"Opus",
             *b"dOps",
-            &[0, audio.channels as u8, 0x01, 0x38, 0x00, 0x00, 0xBB, 0x80, 0, 0, 0],
+            &[
+                0,
+                audio.channels as u8,
+                0x01,
+                0x38,
+                0x00,
+                0x00,
+                0xBB,
+                0x80,
+                0,
+                0,
+                0,
+            ],
         ),
     };
     let cfg_bytes = if audio.decoder_config.is_empty() {
@@ -581,7 +569,12 @@ fn build_fragment(
 
     // Patch `trun.data_offset` = moof.len() + 8 (the `mdat` 8-byte box header).
     let data_offset = (moof.len() + 8) as i32;
-    let patch_pos = 8 + traf_start_in_moof_body + 8 + trun_start_in_traf_body + 8 + data_offset_pos_in_trun_body;
+    let patch_pos = 8
+        + traf_start_in_moof_body
+        + 8
+        + trun_start_in_traf_body
+        + 8
+        + data_offset_pos_in_trun_body;
     moof[patch_pos..patch_pos + 4].copy_from_slice(&data_offset.to_be_bytes());
 
     let mut mdat = Vec::new();

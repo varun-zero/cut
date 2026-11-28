@@ -176,7 +176,7 @@ fn m6_pure_rust_still_and_animation_encoders_and_presets() {
 
     let mut bus = CommandBus::new(Timeline::new("chapters", 30, 1280, 720));
     bus.execute(
-        Command::AddMarker {
+        &Command::AddMarker {
             start_frame: 0,
             duration_frames: 30,
             label: "Intro".into(),
@@ -187,7 +187,7 @@ fn m6_pure_rust_still_and_animation_encoders_and_presets() {
     )
     .unwrap();
     bus.execute(
-        Command::AddMarker {
+        &Command::AddMarker {
             start_frame: 30,
             duration_frames: 60,
             label: "Main Demo".into(),
@@ -313,8 +313,8 @@ fn m6_batch_csv_determinism_and_cancellation() {
     assert_eq!(rows[0]["tint"], json!(10));
     assert_eq!(rows[0]["active"], json!(true));
 
-    let json_rows = parse_json_rows(r#"{"rows":[{"id":"a","tint":5},{"id":"b","tint":9}]}"#)
-        .unwrap();
+    let json_rows =
+        parse_json_rows(r#"{"rows":[{"id":"a","tint":5},{"id":"b","tint":9}]}"#).unwrap();
     assert_eq!(json_rows.len(), 2);
     let merged = merge_template_props(&json!({"font":"Inter","tint":0}), &json_rows[0]);
     assert_eq!(merged["font"], json!("Inter"));
@@ -445,7 +445,7 @@ fn m6_interchange_otio_fcpxml_and_edl_roundtrips() {
     .unwrap();
     let second_clip_id = bus.timeline.clips[1].id.clone();
     bus.execute(
-        Command::SetTransition {
+        &Command::SetTransition {
             clip_id: second_clip_id,
             edge: "in".into(),
             kind: TransitionKind::Dissolve,
@@ -465,7 +465,10 @@ fn m6_interchange_otio_fcpxml_and_edl_roundtrips() {
     assert_eq!(from_otio.clips[0].source_in_frame, 15);
     assert_eq!(from_otio.clips[1].start_frame, 75);
     assert_eq!(from_otio.clips[1].duration_frames, 90);
-    assert_eq!(from_otio.clips[1].transition_in.kind, TransitionKind::Dissolve);
+    assert_eq!(
+        from_otio.clips[1].transition_in.kind,
+        TransitionKind::Dissolve
+    );
     assert_eq!(from_otio.markers.len(), 1);
     assert_eq!(from_otio.markers[0].label, "Beat Drop");
 
@@ -476,7 +479,10 @@ fn m6_interchange_otio_fcpxml_and_edl_roundtrips() {
     assert_eq!(from_fcp.clips.len(), 2);
     assert_eq!(from_fcp.clips[0].duration_frames, 60);
     assert_eq!(from_fcp.clips[1].start_frame, 75);
-    assert_eq!(from_fcp.clips[1].transition_in.kind, TransitionKind::Dissolve);
+    assert_eq!(
+        from_fcp.clips[1].transition_in.kind,
+        TransitionKind::Dissolve
+    );
     assert_eq!(from_fcp.markers.len(), 1);
 
     // 3. CMX3600 EDL round-trip
@@ -491,5 +497,8 @@ fn m6_interchange_otio_fcpxml_and_edl_roundtrips() {
     assert_eq!(from_edl.clips[0].duration_frames, 60);
     assert_eq!(from_edl.clips[0].source_in_frame, 15);
     assert_eq!(from_edl.clips[1].start_frame, 75);
-    assert_eq!(from_edl.clips[1].transition_in.kind, TransitionKind::Dissolve);
+    assert_eq!(
+        from_edl.clips[1].transition_in.kind,
+        TransitionKind::Dissolve
+    );
 }

@@ -1,4 +1,7 @@
-#![cfg_attr(not(any(feature = "node-napi", feature = "python-pyo3")), forbid(unsafe_code))]
+#![cfg_attr(
+    not(any(feature = "node-napi", feature = "python-pyo3")),
+    forbid(unsafe_code)
+)]
 
 //! Native Node.js (`napi-rs`) and Python (`pyo3`) bindings for `cut-sdk`.
 //!

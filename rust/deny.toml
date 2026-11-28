@@ -1,10 +1,5 @@
 [advisories]
-ignore = [
-    # Transitive unmaintained-crate notices (no security vulnerability, no upstream upgrade in current major):
-    { id = "RUSTSEC-2024-0436", reason = "paste 1.0.15 is pulled transitively by metal -> wgpu-hal -> wgpu 24" },
-    { id = "RUSTSEC-2026-0206", reason = "rustybuzz is pulled transitively by cosmic-text 0.12 and resvg/usvg 0.44" },
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser is pulled transitively by cosmic-text 0.12 and resvg/usvg 0.44" },
-]
+ignore = []
 
 [licenses]
 allow = [
@@ -27,6 +22,14 @@ allow = [
     "MPL-2.0",
     # target-lexicon (build dependency of pyo3-build-config -> pyo3 in cut-bindings)
     "Apache-2.0 WITH LLVM-exception",
+    # clipboard-win 5.4.3 (via arboard -> egui-winit -> eframe -> cut-ui/cut-player)
+    # and error-code 3.4.0 (via clipboard-win) are BSL-1.0 (Boost Software License 1.0);
+    # no non-BSL upstream release is available for these transitive dependencies.
+    "BSL-1.0",
+    # epaint_default_fonts 0.31.1 (via epaint -> eframe default_fonts -> cut-ui/cut-player)
+    # bundles fonts under OFL-1.1 and the Ubuntu Font Licence v1.0; these are exact SPDX IDs.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
 ]
 confidence-threshold = 0.8
 

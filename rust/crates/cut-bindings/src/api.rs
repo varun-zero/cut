@@ -306,21 +306,18 @@ impl BundleRegistry {
     ) -> Result<SelectedCompositionSummary, BindingError> {
         let project = self.get_project(bundle_id)?;
         let props = parse_props_json(input_props_json)?;
-        let selected = select_composition(&project, composition_id, &props)
-            .map_err(BindingError::from_sdk)?;
+        let selected =
+            select_composition(&project, composition_id, &props).map_err(BindingError::from_sdk)?;
         Ok(SelectedCompositionSummary {
             id: selected.id,
             width: selected.width,
             height: selected.height,
             fps: selected.fps,
             duration_in_frames: selected.duration_in_frames,
-            props_json: serde_json::to_string(&selected.props)
-                .unwrap_or_else(|_| "{}".to_string()),
+            props_json: serde_json::to_string(&selected.props).unwrap_or_else(|_| "{}".to_string()),
             default_props_json: serde_json::to_string(&selected.default_props)
                 .unwrap_or_else(|_| "{}".to_string()),
-            schema_json: selected
-                .schema
-                .and_then(|s| serde_json::to_string(&s).ok()),
+            schema_json: selected.schema.and_then(|s| serde_json::to_string(&s).ok()),
             folder: selected.folder,
             is_still: selected.is_still,
         })
@@ -396,7 +393,11 @@ impl BundleRegistry {
         .map_err(BindingError::from_sdk)?;
         Ok(RenderMediaSummary {
             composition_id: res.composition_id,
-            output_path: res.report.output_path.to_string_lossy().to_string(),
+            output_path: res
+                .report
+                .output_paths
+                .first()
+                .map_or_else(String::new, |p| p.to_string_lossy().into_owned()),
             codec: res.report.codec.as_str().to_string(),
             frames_rendered: res.report.frames_rendered,
             width: res.report.width,
@@ -415,7 +416,8 @@ impl BundleRegistry {
         let props = parse_props_json(req.input_props_json.as_deref())?;
         let selected = select_composition(&project, req.composition_id.as_deref(), &props)
             .map_err(BindingError::from_sdk)?;
-        let adapter = DistributedAdapterKind::parse(&req.adapter).map_err(BindingError::from_sdk)?;
+        let adapter =
+            DistributedAdapterKind::parse(&req.adapter).map_err(BindingError::from_sdk)?;
         let codec = parse_video_codec(req.codec.as_deref(), &PathBuf::from("out.mp4"))?;
         let encode = StreamEncodeConfig::new(
             selected.width,

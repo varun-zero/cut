@@ -6,9 +6,9 @@ use cut_ai::{ModelCache, ModelStatus};
 use cut_core::{CommandBus, Timeline};
 use cut_media::{
     collect_project_media, encode_png_rgba, generate_proxy_for_asset, relink_missing_media,
-    sha256_hex, stream_encode_frames, CollectReport, ExportPreset, FrameRangeSpec,
-    HdrMetadataSpec, HwAccelMode, ProxyBuildReport, ProxyProfile, RelinkMatch, RenderCache,
-    StillImageFormat, StreamEncodeConfig, VideoExportCodec,
+    sha256_hex, stream_encode_frames, CollectReport, ExportPreset, FrameRangeSpec, HdrMetadataSpec,
+    HwAccelMode, ProxyBuildReport, ProxyProfile, RelinkMatch, RenderCache, StillImageFormat,
+    StreamEncodeConfig, VideoExportCodec,
 };
 use cut_sdk::{bundle, select_composition, BundleOptions};
 use serde::{Deserialize, Serialize};
@@ -36,7 +36,7 @@ pub enum Subcommands {
     /// Launch local Studio live-preview server with file-watching hot reload
     Studio(StudioArgs),
     /// Render a TSX/JS composition, project timeline JSON, or batch CSV/JSON dataset
-    Render(RenderArgs),
+    Render(Box<RenderArgs>),
     /// Render a single deterministic still frame (PNG, JPEG, TIFF, EXR, WebP)
     Still(StillArgs),
     /// List all <Composition> and <Still> definitions exported by an entry file
@@ -561,7 +561,7 @@ pub fn run_init_command(args: &InitArgs) -> Result<Vec<PathBuf>, Box<dyn std::er
     let mut written = Vec::new();
     if args.template.eq_ignore_ascii_case("blank") {
         let index_tsx = format!(
-            r#"import {{ AbsoluteFill, Composition, Still, useCurrentFrame, interpolate }} from "cut";
+            r##"import {{ AbsoluteFill, Composition, Still, useCurrentFrame, interpolate }} from "cut";
 
 const MainScene = (props: {{ title: string; subtitle: string }}) => {{
   const frame = useCurrentFrame();
@@ -594,7 +594,7 @@ export const Root = () => (
     />
   </>
 );
-"#,
+"##,
             name = args.name
         );
         let index_path = src_dir.join("index.tsx");
@@ -688,9 +688,7 @@ pub fn run_doctor() -> DoctorReport {
         .unwrap_or(1);
 
     let ffmpeg_ver_out = ProcessCommand::new("ffmpeg").arg("-version").output().ok();
-    let ffmpeg_available = ffmpeg_ver_out
-        .as_ref()
-        .is_some_and(|o| o.status.success());
+    let ffmpeg_available = ffmpeg_ver_out.as_ref().is_some_and(|o| o.status.success());
     let ffmpeg_version = ffmpeg_ver_out.and_then(|o| {
         if o.status.success() {
             String::from_utf8_lossy(&o.stdout)
@@ -913,11 +911,8 @@ pub fn render_studio_preview_png(
     let project = bundle(&opts)?;
     let selected = select_composition(&project, composition_id, props)?;
 
-    let tmp_path = std::env::temp_dir().join(format!(
-        "cut_studio_{}_{}.png",
-        std::process::id(),
-        frame
-    ));
+    let tmp_path =
+        std::env::temp_dir().join(format!("cut_studio_{}_{}.png", std::process::id(), frame));
     let still = cut_sdk::render_still(&cut_sdk::RenderStillOptions {
         project: &project,
         composition: &selected,
@@ -926,9 +921,8 @@ pub fn render_studio_preview_png(
         output_path: &tmp_path,
         scale: 1.0,
     })?;
-    let bytes = std::fs::read(&tmp_path).unwrap_or_else(|_| {
-        encode_png_rgba(2, 2, &[0u8; 16]).unwrap_or_default()
-    });
+    let bytes = std::fs::read(&tmp_path)
+        .unwrap_or_else(|_| encode_png_rgba(2, 2, &[0u8; 16]).unwrap_or_default());
     let _ = std::fs::remove_file(&tmp_path);
     Ok((bytes, sha256_hex(still.output_sha256.as_bytes())))
 }
